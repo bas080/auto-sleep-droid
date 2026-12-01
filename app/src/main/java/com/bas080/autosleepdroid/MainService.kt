@@ -341,6 +341,9 @@ open class MainService : Service() {
         lastObservedMediaActive = musicActive
 
         if (playbackStarted) {
+            if (mediaPauseFocusRequest != null) {
+                EventLogger.log(this, EventLogger.LEVEL_HIGH, "Playback started while media pause focus is still held; player app restarted audio on its own")
+            }
             EventLogger.log(EventLogger.LEVEL_LOW, "Music playback started")
         } else if (playbackStopped) {
             EventLogger.log(EventLogger.LEVEL_LOW, "Music playback stopped")
@@ -569,11 +572,11 @@ open class MainService : Service() {
             val now = System.currentTimeMillis()
 
             if (dndActive && !isEnabled) {
-                EventLogger.log(this, EventLogger.LEVEL_HIGH, "DND active: turning ON sleep timer")
+                EventLogger.log(this, EventLogger.LEVEL_HIGH, "DND active: turning ON sleep timer (music active: $musicActive)")
                 handleTurnOn(musicActive, now, true)
                 updateNotification()
             } else if (!dndActive && isEnabled) {
-                EventLogger.log(this, EventLogger.LEVEL_HIGH, "DND inactive: turning OFF sleep timer")
+                EventLogger.log(this, EventLogger.LEVEL_HIGH, "DND inactive: turning OFF sleep timer (music active: $musicActive)")
                 handleTurnOff(true)
                 updateNotification()
             }
@@ -656,7 +659,8 @@ open class MainService : Service() {
     }
 
     private fun handleUpdateNotificationAction() {
-        EventLogger.log(this, "Notification update trigger received")
+        val musicActive = audioManager != null && audioManager!!.isMusicActive
+        EventLogger.log(this, "Notification update trigger received (music active: $musicActive)")
         updateNotification()
     }
 
@@ -1466,6 +1470,7 @@ open class MainService : Service() {
             .build()
         mediaPauseFocusRequest = focusRequest
         am.requestAudioFocus(focusRequest)
+        EventLogger.log(this, "Held transient media pause focus; players are expected to pause")
     }
 
     @Suppress("TooGenericExceptionCaught")
