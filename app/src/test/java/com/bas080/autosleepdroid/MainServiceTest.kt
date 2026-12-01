@@ -579,7 +579,7 @@ class MainServiceTest {
     }
 
     @Test
-    fun testTurningTimerOffReleasesMediaPauseFocus() {
+    fun testTurningTimerOffKeepsMediaPauseFocusHeld() {
         val controller = Robolectric.buildService(MainService::class.java)
         val service = controller.create().get()
 
@@ -596,9 +596,10 @@ class MainServiceTest {
 
         service.handleTurnOff(false)
 
-        assertEquals("Media pause focus must be abandoned when the timer is turned off",
-            pauseFocus, shadowAudioManager.lastAbandonedAudioFocusRequest)
-        assertNull("Media pause focus request should be cleared", focusField.get(service))
+        assertNull("Turn-off must not abandon the media pause focus; paused media may only resume when awake is registered",
+            shadowAudioManager.lastAbandonedAudioFocusRequest)
+        assertEquals("Media pause focus request must stay tracked after turn-off",
+            pauseFocus, focusField.get(service))
     }
 
     @Test

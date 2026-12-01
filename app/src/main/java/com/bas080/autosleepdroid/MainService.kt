@@ -763,7 +763,6 @@ open class MainService : Service() {
     private fun handleOffStateTransition() {
         unregisterAudioPlaybackCallback()
         stopAndResetWakeAlarm()
-        abandonMediaPauseFocus()
         onCancelAlarm()
         updateListenersRegistration()
         showOrHideNotification()
