@@ -524,6 +524,8 @@ open class MainService : Service() {
                 }
             }
             audioManager?.registerAudioPlaybackCallback(audioPlaybackCallback!!, handler)
+            val musicActive = audioManager?.isMusicActive == true
+            onPlaybackStateChanged(musicActive, System.currentTimeMillis())
         }
     }
 

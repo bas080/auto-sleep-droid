@@ -43,3 +43,10 @@ The release-on-every-turn-off behavior was added in `.did/implement/app-fix-logs
 - `onPlaybackStateChanged()` logs LEVEL_HIGH when playback starts while the media pause focus is still held (surfaces players that restart audio on their own, e.g. the 01:49->02:09 pattern).
 - DND auto-timer turn ON/OFF logs now include the music-active state at the moment of the transition.
 - Notification update trigger log includes a music-active sample, giving a diagnostic data point while the timer is off.
+
+## Verdict on the fix (11/28-11/30 night logs, wake alarm 13:41 on 12/1)
+
+- The 10:40 audio on 12/1 was enabled by the pre-fix 06:15:02 release: DND end turned the timer OFF and abandoned the media pause focus captured at 02:11. From 06:15 until the 13:41 wake alarm nothing held the player paused; the app itself performed no audio action (OFF state). With the fix, the 02:11 focus stays held until the 13:41 alarm is dismissed.
+- Fix confirmed correct by the new logs: on 11/30 the hold-until-awake flow worked end-to-end (focus captured 08:15:33, held ~7h, released only at awake 15:21:17, media resumed 15:31:37). On 11/28 and 11/29 the awake actions had no pause focus to release precisely because it had already been dropped at 06:15.
+- Residual limitation: audio focus is advisory. The player resumed several times while the pause focus was held (11/28 ~22:40->01:18, 11/30 ~07:32->13:19, 12/1 01:49->02:09 and 02:11->02:33). A hard pause would require media session / transport-control pausing instead of focus - separate change, needs a decision from @bas080.
+- Blind spot found and fixed: resumes while the playback callback is unregistered (during fade/pause) were invisible - the stale `lastObservedMediaActive` flag swallowed the next "Music playback started" (e.g. 11/30 start before 13:19:12 has no start entry) and delayed the WAITING re-arm. `registerAudioPlaybackCallback()` now samples `isMusicActive` right after registering and feeds it through `onPlaybackStateChanged`, so restarts during the fade window are logged (including the LEVEL_HIGH pause-focus-held line) and the WAITING re-arm happens immediately.
