@@ -36,7 +36,6 @@ private const val MS_PER_MINUTE = 60_000L
 private const val MS_PER_SECOND = 1000L
 private const val HOURS_12_IN_MS = 12 * 3600_000L
 private const val HOURS_14_IN_MS = 14 * 3600_000L
-private const val WAKE_LOCK_TIMEOUT_MS = 30_000L
 private const val VIBRATION_DURATION_MS = 70L
 private const val MIN_AUDIBLE_VOLUME_RATIO = 0.85f
 private const val WINDOW_FACTOR = 1.2
@@ -79,8 +78,6 @@ open class MainService : Service() {
     private var isWakeUpAlarmSnoozed = false
     private var isForeground = false
     private var lastTimerEndsAt = 0L
-    private var wakeLock: android.os.PowerManager.WakeLock? = null
-    private var wakeLockAcquiredAtMs = 0L
     private var alarmAudioFocusRequest: android.media.AudioFocusRequest? = null
     private var mediaPauseFocusRequest: android.media.AudioFocusRequest? = null
     var phoneFlipDetector: PhoneFlipDetector? = null
@@ -464,7 +461,6 @@ open class MainService : Service() {
 
     private fun stopAndResetWakeAlarm() {
         stopWakeUpAlarmSound()
-        releaseWakeLock()
         cancelSnoozeAlarm()
         setWakeUpAlarmState(false, false)
     }
@@ -672,7 +668,6 @@ open class MainService : Service() {
             preferences?.edit()?.remove(PreferenceKeys.KEY_SNOOZE_COUNT)?.apply()
         }
         if (isWakeAlarmEnabled()) {
-            acquireWakeLock()
             setWakeUpAlarmState(true, false)
             updateListenersRegistration()
             playWakeUpAlarmSound()
@@ -1335,46 +1330,6 @@ open class MainService : Service() {
         return ringtone
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    private fun acquireWakeLock() {
-        releaseWakeLock()
-        try {
-            val powerManager = getSystemService(POWER_SERVICE) as? android.os.PowerManager
-            if (powerManager != null) {
-                @Suppress("DEPRECATION")
-                val lock = powerManager.newWakeLock(
-                    android.os.PowerManager.FULL_WAKE_LOCK or
-                            android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP or
-                            android.os.PowerManager.ON_AFTER_RELEASE,
-                    "AutoSleepDroid:WakeAlarmLock"
-                )
-                lock.acquire(WAKE_LOCK_TIMEOUT_MS)
-                wakeLock = lock
-                wakeLockAcquiredAtMs = System.currentTimeMillis()
-                EventLogger.log(this, "Acquired screen wake lock for wake-up alarm")
-            }
-        } catch (e: Exception) {
-            EventLogger.log(this, "Failed to acquire wake lock: ${e.message}")
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun releaseWakeLock() {
-        try {
-            wakeLock?.let {
-                if (it.isHeld) {
-                    val heldSeconds = (System.currentTimeMillis() - wakeLockAcquiredAtMs) / MS_PER_SECOND
-                    it.release()
-                    EventLogger.log(this, "Released screen wake lock (held for ${heldSeconds}s)")
-                }
-            }
-        } catch (e: Exception) {
-            EventLogger.log(this, "Failed to release wake lock: ${e.message}")
-        }
-        wakeLock = null
-        wakeLockAcquiredAtMs = 0L
-    }
-
     private fun stopWakeUpAlarmSound() {
         abandonAlarmAudioFocus()
         alarmCrescendoRunnable?.let {
@@ -1446,7 +1401,6 @@ open class MainService : Service() {
         } else {
             EventLogger.log(this, EventLogger.LEVEL_HIGH, "Wake-Up Goal alarm snoozed via $source")
             stopWakeUpAlarmSound()
-            releaseWakeLock()
             snoozeWakeUpAlarm()
             setWakeUpAlarmState(false, true)
             onTriggerVibration()
@@ -1660,7 +1614,6 @@ open class MainService : Service() {
     override fun onDestroy() {
         EventLogger.log(this, EventLogger.LEVEL_LOW, "MainService destroyed")
         stopWakeUpAlarmSound()
-        releaseWakeLock()
         setWakeUpAlarmState(false, false)
         unregisterVolumeObserver()
         unregisterDndReceiver()
