@@ -1469,7 +1469,7 @@ open class MainService : Service() {
         val am = audioManager ?: return
         val downTime = SystemClock.uptimeMillis()
         am.dispatchMediaKeyEvent(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
-        am.dispatchMediaKeyEvent(KeyEvent(downTime, downTime + 50, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+        am.dispatchMediaKeyEvent(KeyEvent(downTime, downTime + MEDIA_KEY_UP_DELAY_MS, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
         EventLogger.log(this, "Sent media session pause; the active player is expected to pause")
     }
 
@@ -1680,6 +1680,7 @@ open class MainService : Service() {
         private const val KEY_DURATION_MINUTES = PreferenceKeys.KEY_DURATION_MINUTES
         private const val KEY_TIMER_ENDS_AT = PreferenceKeys.KEY_TIMER_ENDS_AT
         private const val PAUSE_RESET_DELAY_MS = 500L
+        private const val MEDIA_KEY_UP_DELAY_MS = 50L
         private const val ALARM_CRESCENDO_DURATION_MS = AppDefaults.ALARM_CRESCENDO_DURATION_MS
         private const val ALARM_CRESCENDO_INTERVAL_MS = AppDefaults.ALARM_CRESCENDO_INTERVAL_MS
 
