@@ -23,8 +23,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.view.KeyEvent
 import android.widget.Toast
 import java.util.Calendar
 import java.util.Date
@@ -79,7 +81,7 @@ open class MainService : Service() {
     private var isForeground = false
     private var lastTimerEndsAt = 0L
     private var alarmAudioFocusRequest: android.media.AudioFocusRequest? = null
-    private var mediaPauseFocusRequest: android.media.AudioFocusRequest? = null
+    private var mediaPausedByTimer = false
     var phoneFlipDetector: PhoneFlipDetector? = null
 
     var state = State.OFF
@@ -194,6 +196,7 @@ open class MainService : Service() {
         }
         timerEndsAt = 0L
         onCancelAlarm()
+        mediaPausedByTimer = false
         onPersistState(false, configuredDurationMinutes, 0L)
         transitionTo(State.OFF)
     }
@@ -338,8 +341,9 @@ open class MainService : Service() {
         lastObservedMediaActive = musicActive
 
         if (playbackStarted) {
-            if (mediaPauseFocusRequest != null) {
-                EventLogger.log(this, EventLogger.LEVEL_HIGH, "Playback started while media pause focus is still held; player app restarted audio on its own")
+            if (mediaPausedByTimer) {
+                EventLogger.log(this, EventLogger.LEVEL_HIGH, "Playback restarted after the sleep timer paused media; player resumed on its own")
+                mediaPausedByTimer = false
             }
             EventLogger.log(EventLogger.LEVEL_LOW, "Music playback started")
         } else if (playbackStopped) {
@@ -852,7 +856,8 @@ open class MainService : Service() {
         if (existingSleepStart == 0L || now - existingSleepStart >= HOURS_14_IN_MS) {
             preferences?.edit()?.putLong(PreferenceKeys.KEY_SLEEP_START_TIME_MS, now)?.apply()
         }
-        pauseMediaViaAudioFocus()
+        pauseMediaViaMediaSession()
+        mediaPausedByTimer = true
 
         restoreVolumeRunnable = Runnable { restoreVolumeAfterPause() }
         handler.postDelayed(restoreVolumeRunnable!!, PAUSE_RESET_DELAY_MS)
@@ -908,7 +913,7 @@ open class MainService : Service() {
         processSleepSession()
 
         stopAndResetWakeAlarm()
-        abandonMediaPauseFocus()
+        mediaPausedByTimer = false
 
         dismissAutoSleepAlarm()
         cancelNotificationUpdateAlarm()
@@ -1414,33 +1419,12 @@ open class MainService : Service() {
         snoozeWakeUpAlarmWithThreshold("volume button")
     }
 
-    private fun pauseMediaViaAudioFocus() {
+    private fun pauseMediaViaMediaSession() {
         val am = audioManager ?: return
-        val focusRequest = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            .build()
-        mediaPauseFocusRequest = focusRequest
-        am.requestAudioFocus(focusRequest)
-        EventLogger.log(this, "Held transient media pause focus; players are expected to pause")
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun abandonMediaPauseFocus() {
-        val am = audioManager ?: return
-        try {
-            mediaPauseFocusRequest?.let {
-                am.abandonAudioFocusRequest(it)
-                mediaPauseFocusRequest = null
-                EventLogger.log(this, "Released media pause audio focus; players may resume")
-            }
-        } catch (e: Exception) {
-            EventLogger.log(this, "Failed to release media pause audio focus: ${e.message}")
-        }
+        val downTime = SystemClock.uptimeMillis()
+        am.dispatchMediaKeyEvent(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+        am.dispatchMediaKeyEvent(KeyEvent(downTime, downTime + 50, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+        EventLogger.log(this, "Sent media session pause; the active player is expected to pause")
     }
 
     private fun buildNotification(): Notification {
