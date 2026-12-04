@@ -579,7 +579,7 @@ class MainServiceTest {
     }
 
     @Test
-    fun testTurningTimerOffKeepsMediaPauseFocusHeld() {
+    fun testPauseMediaDispatchesMediaSessionPauseWithoutHoldingFocus() {
         val controller = Robolectric.buildService(MainService::class.java)
         val service = controller.create().get()
 
@@ -589,17 +589,22 @@ class MainServiceTest {
         val shadowAudioManager = Shadows.shadowOf(audioManager)
 
         service.onPauseMedia()
-        val focusField = MainService::class.java.getDeclaredField("mediaPauseFocusRequest")
-        focusField.isAccessible = true
-        val pauseFocus = focusField.get(service)
-        assertNotNull("Media pause focus request should be tracked", pauseFocus)
+
+        val events = shadowAudioManager.dispatchedMediaKeyEvents
+        assertEquals("A media pause key down and up must be dispatched", 2, events.size)
+        assertTrue("Dispatched events must be media pause key events",
+            events.all { it.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE })
+        assertEquals("First event must be the key down",
+            android.view.KeyEvent.ACTION_DOWN, events[0].action)
+        assertEquals("Second event must be the key up",
+            android.view.KeyEvent.ACTION_UP, events[1].action)
+        assertNull("No audio focus may be held or abandoned by the media pause",
+            shadowAudioManager.lastAbandonedAudioFocusRequest)
 
         service.handleTurnOff(false)
 
-        assertNull("Turn-off must not abandon the media pause focus; paused media may only resume when awake is registered",
-            shadowAudioManager.lastAbandonedAudioFocusRequest)
-        assertEquals("Media pause focus request must stay tracked after turn-off",
-            pauseFocus, focusField.get(service))
+        assertEquals("Turn-off must not dispatch additional media keys",
+            2, shadowAudioManager.dispatchedMediaKeyEvents.size)
     }
 
     @Test
@@ -1211,7 +1216,7 @@ class MainServiceTest {
     }
 
     @Test
-    fun testAwakeActionReleasesMediaPauseFocus() {
+    fun testAwakeActionDoesNotResumeMedia() {
         val controller = Robolectric.buildService(MainService::class.java)
         val service = controller.create().get()
 
@@ -1221,21 +1226,17 @@ class MainServiceTest {
         val shadowAudioManager = Shadows.shadowOf(audioManager)
 
         service.onPauseMedia()
-        assertNull("No focus abandoned before awake is registered", shadowAudioManager.lastAbandonedAudioFocusRequest)
-
-        val focusField = MainService::class.java.getDeclaredField("mediaPauseFocusRequest")
-        focusField.isAccessible = true
-        val pauseFocus = focusField.get(service)
-        assertNotNull("Media pause focus request should be tracked", pauseFocus)
+        val dispatchedAfterPause = shadowAudioManager.dispatchedMediaKeyEvents.size
+        assertEquals("Media pause must dispatch key down and up", 2, dispatchedAfterPause)
 
         val awakeIntent = Intent(context, MainService::class.java)
             .setAction(MainService.ACTION_AWAKE)
         service.onStartCommand(awakeIntent, 0, 1)
 
-        val abandoned = shadowAudioManager.lastAbandonedAudioFocusRequest
-        assertNotNull("Media pause focus should be abandoned after awake is registered", abandoned)
-        assertEquals("The abandoned request must be the one captured when media was paused", pauseFocus, abandoned)
-        assertNull("Media pause focus request should be cleared", focusField.get(service))
+        assertEquals("Awake registration must not dispatch media keys that resume playback",
+            dispatchedAfterPause, shadowAudioManager.dispatchedMediaKeyEvents.size)
+        assertNull("No audio focus may be abandoned by awake registration",
+            shadowAudioManager.lastAbandonedAudioFocusRequest)
     }
 
     @Test
@@ -1633,7 +1634,7 @@ class MainServiceTest {
         processMethod.isAccessible = true
         processMethod.invoke(service)
 
-        val pauseMethod = MainService::class.java.getDeclaredMethod("pauseMediaViaAudioFocus")
+        val pauseMethod = MainService::class.java.getDeclaredMethod("pauseMediaViaMediaSession")
         pauseMethod.isAccessible = true
         pauseMethod.invoke(service)
     }
