@@ -79,6 +79,7 @@ android {
         outputFormats = ["HTML", "XML"]
         timestampedReports = false
         threads = 4
+        verbose = true
         failWhenNoMutations = false
     }
 
