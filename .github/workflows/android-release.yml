@@ -162,6 +162,11 @@ jobs:
             --title "Auto Sleep Droid ${VERSION_TAG}" \
             --generate-notes
 
+      - name: Inspect unit test config
+        run: |
+          find app/build/intermediates/unitTestConfig -type f -print || true
+          cat app/build/intermediates/unitTestConfig/test/debug/com/android/tools/test_config.properties || true
+
       - name: Run mutation tests
         continue-on-error: true
         run: ./gradlew pitestDebug
