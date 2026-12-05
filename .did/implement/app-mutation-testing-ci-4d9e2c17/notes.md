@@ -16,6 +16,12 @@
 - Run 47568339702 (same job as test/build/publish, mutation steps last): coverage in 20s, analysis 2773s, `pitestDebug` exit 0, `BUILD SUCCESSFUL in 46m 17s`. 2280 mutations generated, 1864 killed = 82% score. Runtime is dominated by Robolectric tests re-running per mutant; acceptable for now since the steps run after the APK and release steps. Future runtime levers: PIT history/incremental analysis (PIT 1.22.1 bundled by plugin 0.3.0 supports withHistory), narrower targetClasses or mutator set, or Arcmutate diff-based analysis.
 - Deliberately not done yet (improvement path): mutation/test-strength score thresholds, arcmutate Kotlin plugin for Kotlin-aware mutators, trimming mutator set, wiring scores into PR checks.
 
+## Cadence and artifacts (user decisions)
+- Mutation analysis runs on `push` events only (merges to master and versioned tag pushes); skipped for pull requests and other events so PRs stay fast. No scheduled runs (user rejected the every-2-months schedule in favour of running on master changes).
+- PIT history enabled (`withHistory`, `historyInputLocation`/`historyOutputLocation` at `app/build/pitest-history.bin`; PIT 1.22.1 bundled by plugin 0.3.0 still has built-in history). The file is cached across runs with `actions/cache@v6` keyed `pitest-history-<sha>` with a `pitest-history-` restore prefix, so master pushes run incrementally; if the cache is evicted (7 days without access) the next run silently degrades to full analysis.
+- The HTML/XML report zip (`mutation-report.zip`) is uploaded to the release each push creates: the `latest` release on master pushes, the versioned release on tag pushes. The artifact upload remains as a fallback.
+- `continue-on-error: true` kept until reports are trusted; remove once stable.
+
 ## Verification
 - GitHub Actions on this PR: mutation-tests job runs and uploads the report; main build job stays green.
 
