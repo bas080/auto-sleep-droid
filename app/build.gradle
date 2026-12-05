@@ -3,6 +3,7 @@ plugins {
     id "org.jetbrains.kotlin.android"
     id "jacoco"
     id "io.gitlab.arturbosch.detekt"
+    id "pl.droidsonroids.pitest"
 }
 
 jacoco {
@@ -72,6 +73,18 @@ android {
         source = files("src/main/java")
     }
 
+    pitest {
+        targetClasses = ["com.bas080.autosleepdroid.*"]
+        targetTests = ["com.bas080.autosleepdroid.*"]
+        outputFormats = ["HTML", "XML"]
+        timestampedReports = false
+        withHistory = true
+        historyInputLocation = "${buildDir}/pitest-history.bin"
+        historyOutputLocation = "${buildDir}/pitest-history.bin"
+        threads = 4
+        failWhenNoMutations = false
+    }
+
     testOptions {
         unitTests.includeAndroidResources = true
         unitTests.all {
@@ -94,6 +107,8 @@ android {
 }
 
 dependencies {
+    pitestTestCompile files("${buildDir}/intermediates/unit_test_config_directory/debugUnitTest/generateDebugUnitTestConfig/out")
+
     implementation "androidx.health.connect:connect-client:1.1.0-alpha10"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
 

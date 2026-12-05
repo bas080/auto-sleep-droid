@@ -161,3 +161,37 @@ jobs:
           gh release create "${VERSION_TAG}" "auto-sleep-droid-${VERSION_TAG}.apk" \
             --title "Auto Sleep Droid ${VERSION_TAG}" \
             --generate-notes
+
+      - name: Restore PIT history
+        if: github.event_name == 'push'
+        uses: actions/cache@v6
+        with:
+          path: app/build/pitest-history.bin
+          key: pitest-history-${{ github.sha }}
+          restore-keys: |
+            pitest-history-
+
+      - name: Run mutation tests
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: ./gradlew pitestDebug
+
+      - name: Upload mutation report
+        if: always() && github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: app/build/reports/pitest
+          if-no-files-found: ignore
+
+      - name: Attach mutation report to release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=latest
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          (cd app/build/reports/pitest && zip -qr /tmp/mutation-report.zip .)
+          gh release upload "${TAG}" /tmp/mutation-report.zip --clobber
