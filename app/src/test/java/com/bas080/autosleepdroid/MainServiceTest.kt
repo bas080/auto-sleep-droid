@@ -153,7 +153,7 @@ class MainServiceTest {
     }
 
     @Test
-    fun testNotificationClickIntentTargetsMainServiceWhenInAwakeWindow() {
+    fun testNotificationClickIntentOpensMainActivityWhenInAwakeWindow() {
         val now = System.currentTimeMillis()
         val calWake = Calendar.getInstance()
         calWake.timeInMillis = now
@@ -178,39 +178,33 @@ class MainServiceTest {
         assertNotNull(notification)
 
         val shadowPendingIntent = Shadows.shadowOf(notification.contentIntent)
-        assertTrue("Content intent in awake window must be a Service PendingIntent", shadowPendingIntent.isService || shadowPendingIntent.isForegroundService)
+        assertTrue("Content intent in awake window must be an Activity PendingIntent", shadowPendingIntent.isActivity)
         val intent = shadowPendingIntent.savedIntent
-        assertEquals(MainService.ACTION_NOTIFICATION_CLICK, intent.action)
-        assertEquals(MainService::class.java.name, intent.component?.className)
+        assertEquals(MainActivity::class.java.name, intent.component?.className)
     }
 
     @Test
-    fun testNotificationClickActionTriggersAwakeWhenInAwakeWindow() {
-        val now = System.currentTimeMillis()
-        val calWake = Calendar.getInstance()
-        calWake.timeInMillis = now
-        val wakeHour = calWake.get(Calendar.HOUR_OF_DAY)
-        val wakeMin = calWake.get(Calendar.MINUTE)
-
+    fun testNotificationShowsTextOnlyContentWhenRinging() {
         preferences.edit()
-            .putBoolean("wake_up_goal_enabled", true)
-            .putInt("wake_up_goal_hour", wakeHour)
-            .putInt("wake_up_goal_minute", wakeMin)
-            .putInt("current_wake_hour", wakeHour)
-            .putInt("current_wake_minute", wakeMin)
-            .putLong("sleep_start_time_ms", now - 4 * 3600_000L)
+            .putBoolean(PreferenceKeys.KEY_WAKEUP_ALARM_RINGING, true)
             .commit()
 
         val controller = Robolectric.buildService(MainService::class.java)
-        val service = controller.create().get()
+        controller.create()
 
-        val clickIntent = Intent(context, MainService::class.java)
-            .setAction(MainService.ACTION_NOTIFICATION_CLICK)
-        service.onStartCommand(clickIntent, 0, 1)
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val shadowNotificationManager = Shadows.shadowOf(notificationManager)
+        val notification = shadowNotificationManager.getNotification(1001)
+        assertNotNull(notification)
 
-        assertEquals("sleep_start_time_ms should be removed on awake", 0L, preferences.getLong("sleep_start_time_ms", 0L))
-        assertEquals(context.getString(R.string.toast_awake_registered), ShadowToast.getTextOfLatestToast())
+        val title = notification.extras.getString(Notification.EXTRA_TITLE)
+        val text = notification.extras.getString(Notification.EXTRA_TEXT)
+        assertEquals(context.getString(R.string.app_name), title)
+        assertEquals(context.getString(R.string.wakeup_alarm_text), text)
+        assertFalse("Notification text must not contain emoji", text!!.contains("\u23F0") || text.contains("\u23F8"))
+        assertTrue(Shadows.shadowOf(notification.contentIntent).isActivity)
     }
+
 
     @Test
     fun testFadeOutStepDoesNotCancelFadeWhenVolumeUpdates() {
@@ -259,8 +253,8 @@ class MainServiceTest {
 
         val snoozedNotification = shadowNotificationManager.getNotification(1001)
         assertNotNull(snoozedNotification)
-        assertTrue("Notification content text when snoozed via volume key should contain 'Snoozed 9m'",
-            snoozedNotification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Snoozed 9m"))
+        assertTrue("Notification content text when snoozed via volume key should contain 'Snoozed until'",
+            snoozedNotification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Snoozed until"))
     }
 
     @Test
@@ -295,8 +289,8 @@ class MainServiceTest {
 
         var snoozedNotification = shadowNotificationManager.getNotification(1001)
         assertNotNull(snoozedNotification)
-        assertTrue("Notification text when snoozed via Volume UP should contain 'Snoozed 9m'",
-            snoozedNotification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Snoozed 9m"))
+        assertTrue("Notification text when snoozed via Volume UP should contain 'Snoozed until'",
+            snoozedNotification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Snoozed until"))
 
         // 2) Trigger alarm again and test Volume DOWN broadcast intent
         service.onStartCommand(triggerIntent, 0, 1)
@@ -311,8 +305,8 @@ class MainServiceTest {
 
         snoozedNotification = shadowNotificationManager.getNotification(1001)
         assertNotNull(snoozedNotification)
-        assertTrue("Notification text when snoozed via Volume DOWN should contain 'Snoozed 9m'",
-            snoozedNotification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Snoozed 9m"))
+        assertTrue("Notification text when snoozed via Volume DOWN should contain 'Snoozed until'",
+            snoozedNotification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Snoozed until"))
     }
 
     @Test
@@ -694,7 +688,7 @@ class MainServiceTest {
         val shadowNotificationManager = Shadows.shadowOf(notificationManager)
         val ringingNotification = shadowNotificationManager.getNotification(1001)
         assertNotNull("Ringing notification must be displayed when wake alarm triggers", ringingNotification)
-        assertEquals(context.getString(R.string.notification_click_when_awake), ringingNotification.extras.getCharSequence(Notification.EXTRA_TITLE))
+        assertEquals(context.getString(R.string.app_name), ringingNotification.extras.getCharSequence(Notification.EXTRA_TITLE))
 
         val awakeIntent = Intent(context, MainService::class.java)
             .setAction(MainService.ACTION_AWAKE)
@@ -809,8 +803,8 @@ class MainServiceTest {
         assertNotNull(wakeUpNotification)
 
         val contentText = wakeUpNotification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        assertTrue("Notification content text when alarm is ringing should inform user how to snooze/dismiss: $contentText",
-            contentText.contains("Press volume button to snooze"))
+        assertTrue("Notification content text when alarm is ringing should inform user how to snooze: $contentText",
+            contentText.contains("Alarm ringing"))
 
         assertEquals("Notification should feature 1 action (Disable/Enable toggle)", 1, wakeUpNotification.actions.size)
         assertEquals(context.getString(R.string.action_turn_off), wakeUpNotification.actions[0].title.toString())
@@ -843,8 +837,8 @@ class MainServiceTest {
         assertNotNull(notification)
 
         val contentText = notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        assertTrue("Notification text when timer is off and wake alarm is enabled should contain '\\u23F0': $contentText",
-            contentText.contains("\u23F0"))
+        assertTrue("Notification text when timer is off and wake alarm is enabled should contain 'Alarm at': $contentText",
+            contentText.contains("Alarm at"))
     }
 
     @Test
@@ -1147,7 +1141,7 @@ class MainServiceTest {
         assertNotNull(notification)
 
         val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        assertTrue("Notification while timer active should contain '\\u23F0': $text", text.contains("\u23F0"))
+        assertTrue("Notification while timer active should contain 'Alarm at': $text", text.contains("Alarm at"))
     }
 
     @Test
@@ -1240,46 +1234,37 @@ class MainServiceTest {
     }
 
     @Test
-    fun testRepeatedNotificationClicksAfterAwakeDoNotDuplicateAwakeAction() {
-        val now = System.currentTimeMillis()
-        val calWake = Calendar.getInstance()
-        calWake.timeInMillis = now
-        val wakeHour = calWake.get(Calendar.HOUR_OF_DAY)
-        val wakeMin = calWake.get(Calendar.MINUTE)
-
-        preferences.edit()
-            .putBoolean("wake_up_goal_enabled", true)
-            .putInt("wake_up_goal_hour", wakeHour)
-            .putInt("wake_up_goal_minute", wakeMin)
-            .putInt("current_wake_hour", wakeHour)
-            .putInt("current_wake_minute", wakeMin)
-            .putLong("sleep_start_time_ms", now - 4 * 3600_000L)
-            .commit()
-
+    fun testSnoozeThresholdAutoAwakeResumesMediaWithPlayKey() {
         val controller = Robolectric.buildService(MainService::class.java)
         val service = controller.create().get()
 
-        val clickIntent = Intent(context, MainService::class.java)
-            .setAction(MainService.ACTION_NOTIFICATION_CLICK)
+        val audioManagerField = MainService::class.java.getDeclaredField("audioManager")
+        audioManagerField.isAccessible = true
+        val audioManager = audioManagerField.get(service) as android.media.AudioManager
+        val shadowAudioManager = Shadows.shadowOf(audioManager)
 
-        service.onStartCommand(clickIntent, 0, 1)
+        service.onPauseMedia()
+        val dispatchedAfterPause = shadowAudioManager.dispatchedMediaKeyEvents.size
+        assertEquals("Media pause must dispatch key down and up", 2, dispatchedAfterPause)
 
-        assertEquals(context.getString(R.string.toast_awake_registered), ShadowToast.getTextOfLatestToast())
-        assertTrue("last_awake_time_ms should be saved", preferences.getLong(PreferenceKeys.KEY_LAST_AWAKE_TIME_MS, 0L) > 0L)
+        preferences.edit()
+            .putInt(PreferenceKeys.KEY_SNOOZE_COUNT, AppDefaults.MAX_SNOOZE_COUNT - 1)
+            .commit()
 
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val shadowNotificationManager = Shadows.shadowOf(notificationManager)
-        val updatedNotification = shadowNotificationManager.getNotification(1001)
-        assertNotNull(updatedNotification)
+        val method = MainService::class.java.getDeclaredMethod("snoozeWakeUpAlarmWithThreshold", String::class.java)
+        method.isAccessible = true
+        method.invoke(service, "test")
 
-        val shadowPendingIntent = Shadows.shadowOf(updatedNotification.contentIntent)
-        assertTrue("Content intent after awake registered must toggle to an Activity PendingIntent", shadowPendingIntent.isActivity)
-        assertEquals(MainActivity::class.java.name, shadowPendingIntent.savedIntent.component?.className)
-
-        service.onStartCommand(clickIntent, 0, 1)
-
-        assertFalse("shouldShowAwakeAction should now return false", service.shouldShowAwakeAction())
+        val events = shadowAudioManager.dispatchedMediaKeyEvents
+        assertTrue("Auto-awake after max snoozes must dispatch a media play key",
+            events.size > dispatchedAfterPause)
+        val newEvents = events.drop(dispatchedAfterPause)
+        assertTrue("Dispatched events must include a media play key event",
+            newEvents.any { it.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY })
+        assertEquals("Media play must dispatch key down and up only",
+            2, newEvents.size)
     }
+
 
     @Test
     fun testChangingCurrentWakeTimeUpdatesNotificationAndSchedulesAlarmViaWatchEffect() {
@@ -1480,7 +1465,7 @@ class MainServiceTest {
 
         assertNotNull(notification)
         val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
-        assertEquals("Notification title should update to 'Click notification when awake'", context.getString(R.string.notification_click_when_awake), title)
+        assertEquals("Notification title should stay the app name", context.getString(R.string.app_name), title)
     }
 
     @Test
