@@ -164,8 +164,8 @@ jobs:
 
       - name: Inspect unit test config
         run: |
-          find app/build/intermediates/unitTestConfig -type f -print || true
-          cat app/build/intermediates/unitTestConfig/test/debug/com/android/tools/test_config.properties || true
+          find app/build -name "test_config.properties" -print || true
+          find app/build -name "test_config.properties" -exec cat {} \; || true
 
       - name: Run mutation tests
         continue-on-error: true
