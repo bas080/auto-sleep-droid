@@ -30,5 +30,8 @@
 - Awake is reached only automatically: after 3 snoozes (volume/flip, now with media play resume) or via existing awake-window detection.
 - Manual corrected to remove the incorrect "tap I'm Awake in the main UI" instruction.
 
+## Decision (@bas080): keep awake registration automatic only
+- No manual "I'm Awake" control will be re-added. Awake is registered only via the 3-snooze threshold (with media play resume) or an external ACTION_AWAKE intent.
+- Note: PreferenceComputations.SHOULD_SHOW_AWAKE_ACTION is now unused by production code (it only drove the removed notification click hint); kept for now, covered by its own tests.
 ## Open questions
 - None blocking. Physical device verification (ringing/snoozed text, tap-to-open behavior) pending user confirmation before moving to .did/complete/.
