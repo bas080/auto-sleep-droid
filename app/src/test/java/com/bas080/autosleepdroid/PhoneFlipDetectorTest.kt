@@ -16,7 +16,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowSensor
+import org.robolectric.shadows.SensorBuilder
 import org.robolectric.shadows.ShadowSensorManager
 
 @RunWith(RobolectricTestRunner::class)
@@ -33,7 +33,7 @@ class PhoneFlipDetectorTest {
         application = ApplicationProvider.getApplicationContext()
         sensorManager = application.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         shadowSensorManager = Shadows.shadowOf(sensorManager)
-        val accelerometer = ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER)
+        val accelerometer = SensorBuilder.newBuilder().setType(Sensor.TYPE_ACCELEROMETER).build()
         shadowSensorManager.addSensor(accelerometer)
     }
 
