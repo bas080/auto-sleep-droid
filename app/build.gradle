@@ -3,6 +3,7 @@ plugins {
     id "org.jetbrains.kotlin.android"
     id "jacoco"
     id "io.gitlab.arturbosch.detekt"
+    id "pl.droidsonroids.pitest"
 }
 
 jacoco {
@@ -70,6 +71,16 @@ android {
         buildUponDefaultConfig = true
         ignoreFailures = false
         source = files("src/main/java")
+    }
+
+    pitest {
+        targetClasses = ["com.bas080.autosleepdroid.*"]
+        targetTests = ["com.bas080.autosleepdroid.*"]
+        outputFormats = ["HTML", "XML"]
+        timestampedReports = false
+        threads = 4
+        excludeMockableAndroidJar = true
+        failWhenNoMutations = false
     }
 
     testOptions {
