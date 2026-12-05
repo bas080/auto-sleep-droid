@@ -5,7 +5,6 @@
     <string name="timer_off_collapsed">Temporizador desactivado (%1$s)</string>
     <string name="timer_off_expanded">El temporizador de apagado está desactivado (%1$s)</string>
     <string name="timer_off_expanded_alarm">Temporizador desactivado (%1$s) • Despertar a las %2$s</string>
-    <string name="timer_off">El temporizador de apagado está desactivado</string>
     <string name="waiting_collapsed">Esperando reproducción (%1$s)</string>
     <string name="waiting_expanded">Esperando reproducción de medios (%1$s)</string>
     <string name="waiting_expanded_alarm">Esperando reproducción de medios (%1$s) • Despertar a las %2$s</string>
@@ -45,9 +44,10 @@
     <string name="dialog_stop">Detener</string>
     <string name="dialog_cancel">Cancelar</string>
     <string name="wakeup_alarm_title">Alarma de despertar</string>
-    <string name="wakeup_alarm_text">Botón de volumen para posponer • Presiona Ya estoy despierto para detener</string>
-    <string name="wakeup_alarm_snoozed_text">Pospuesta 9m • Presiona Ya estoy despierto para detener</string>
-    <string name="notification_click_when_awake">Haz clic en la notificación al despertar</string>
+    <string name="wakeup_alarm_text">Alarma sonando — volumen o voltear para posponer</string>
+    <string name="wakeup_alarm_snoozed_text">Pospuesta hasta las %1$s</string>
+    <string name="notification_fading_text">Atenuando volumen — pausando medios</string>
+    <string name="notification_alarm_at">Alarma a las %1$s</string>
     <string name="action_dismiss_alarm">Descartar</string>
     <string name="action_snooze_alarm">Posponer</string>
     <string name="toast_duration_set">Temporizador configurado en %1$s</string>

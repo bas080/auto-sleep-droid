@@ -38,7 +38,7 @@ Auto Sleep Droid puts your phone to sleep when you fall asleep, and wakes you up
 1. Enable the **Target wake-up goal** switch on the main screen.
 2. Pick your desired target wake-up goal time (e.g., `06:30 AM`) and set your minimum required sleep duration (e.g., `7h 30m`).
 3. When you start your sleep timer, Auto Sleep Droid calculates and schedules your wake-up alarm automatically.
-4. When the alarm rings or is snoozed, press any physical volume button to snooze for 9 minutes. Tapping **I'm Awake** on the notification or main UI stops the alarm.
+4. When the alarm rings or is snoozed, press any physical volume button or flip the phone to snooze for 9 minutes. Tapping **I'm Awake** in the app stops the alarm.
 5. Toggle off the wake-up goal switch on the main screen whenever you want to disable the wake-up alarm goal feature.
 
 > **Note:** Auto Sleep Droid is not a conventional alarm clock. Going to bed late will push the alarm till later to safeguard your minimum sleep duration, which might overshoot your required wake-up time. It is suggested to keep using a normal alarm and use Auto Sleep Droid to help you wake up at a time before your actual alarm goes off.
