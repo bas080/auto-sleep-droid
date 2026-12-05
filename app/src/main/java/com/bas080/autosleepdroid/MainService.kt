@@ -1388,6 +1388,7 @@ open class MainService : Service() {
                 "Wake-Up Goal alarm marked awake after $newSnoozeCount snoozes via $source"
             )
             handleAwakeAction()
+            resumeMediaViaMediaSession()
         } else {
             EventLogger.log(this, EventLogger.LEVEL_HIGH, "Wake-Up Goal alarm snoozed via $source")
             stopWakeUpAlarmSound()
@@ -1410,6 +1411,14 @@ open class MainService : Service() {
         am.dispatchMediaKeyEvent(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
         am.dispatchMediaKeyEvent(KeyEvent(downTime, downTime + MEDIA_KEY_UP_DELAY_MS, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
         EventLogger.log(this, "Sent media session pause; the active player is expected to pause")
+    }
+
+    private fun resumeMediaViaMediaSession() {
+        val am = audioManager ?: return
+        val downTime = SystemClock.uptimeMillis()
+        am.dispatchMediaKeyEvent(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY, 0))
+        am.dispatchMediaKeyEvent(KeyEvent(downTime, downTime + MEDIA_KEY_UP_DELAY_MS, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY, 0))
+        EventLogger.log(this, "Sent media session play; the active player is expected to resume")
     }
 
     private fun buildNotification(): Notification {
