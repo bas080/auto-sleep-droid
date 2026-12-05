@@ -479,6 +479,8 @@ open class MainService : Service() {
             if (snoozed) editor.putBoolean(PreferenceKeys.KEY_WAKEUP_ALARM_SNOOZED, true)
             else editor.remove(PreferenceKeys.KEY_WAKEUP_ALARM_SNOOZED)
 
+            if (!snoozed) editor.remove(PreferenceKeys.KEY_WAKEUP_ALARM_SNOOZED_UNTIL_MS)
+
             if (!snoozed && !ringing) {
                 editor.remove(PreferenceKeys.KEY_SNOOZE_COUNT)
             }
@@ -637,7 +639,6 @@ open class MainService : Service() {
             ACTION_WAKEUP_ALARM_EXPIRY -> handleWakeUpAlarmExpiryAction()
             ACTION_UPDATE_NOTIFICATION -> handleUpdateNotificationAction()
             ACTION_AWAKE -> handleAwakeAction()
-            ACTION_NOTIFICATION_CLICK -> handleNotificationClickAction()
         }
     }
 
@@ -680,17 +681,6 @@ open class MainService : Service() {
         }
         updateNotification()
         checkAndScheduleSmartWakeUpAlarm(timerEndsAt)
-    }
-
-    private fun handleNotificationClickAction() {
-        if (shouldShowAwakeAction()) {
-            handleAwakeAction()
-        } else {
-            val activityIntent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            startActivity(activityIntent)
-        }
     }
 
     private fun startFadeRunnable() {
@@ -931,12 +921,6 @@ open class MainService : Service() {
     private fun isWakeAlarmEnabled(): Boolean {
         val pm = preferenceManager ?: return false
         return true == pm.getComputed(PreferenceComputations.IS_WAKE_ALARM_ENABLED)
-    }
-
-    fun shouldShowAwakeAction(): Boolean {
-        if (isWakeUpAlarmRinging || isWakeUpAlarmSnoozed) return true
-        val pm = preferenceManager
-        return pm != null && true == pm.getComputed(PreferenceComputations.SHOULD_SHOW_AWAKE_ACTION)
     }
 
     private fun updateNextWakeUpTimeOnDismissOrExpiry() {
@@ -1383,6 +1367,7 @@ open class MainService : Service() {
 
         try {
             am.setAlarmClock(clockInfo, pendingIntent)
+            preferences?.edit()?.putLong(PreferenceKeys.KEY_WAKEUP_ALARM_SNOOZED_UNTIL_MS, snoozeTimeMs)?.apply()
             val timeFormat = android.text.format.DateFormat.getTimeFormat(this)
             val formattedTime = timeFormat.format(Date(snoozeTimeMs))
             EventLogger.log(this, "Wake-Up Goal alarm snoozed until $formattedTime")
@@ -1428,18 +1413,11 @@ open class MainService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val showAwake = shouldShowAwakeAction()
-        val title: String = if (showAwake) {
-            getString(R.string.notification_click_when_awake)
-        } else {
-            getString(R.string.app_name)
-        }
-
         val contentText = buildNotificationContentText()
 
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_zzz)
-            .setContentTitle(title)
+            .setContentTitle(getString(R.string.app_name))
             .setContentText(contentText)
             .setContentIntent(notificationClickIntent())
             .setCategory(Notification.CATEGORY_SERVICE)
@@ -1463,7 +1441,9 @@ open class MainService : Service() {
 
         val status = getNotificationStatusText()
         if (status.isNotEmpty()) parts.add(status)
-        if (alarmTimeStr != null) parts.add("\u23F0\uFE0E $alarmTimeStr")
+        if (alarmTimeStr != null && !isWakeUpAlarmRinging && !isWakeUpAlarmSnoozed) {
+            parts.add(getString(R.string.notification_alarm_at, alarmTimeStr))
+        }
 
         return parts.joinToString(" • ")
     }
@@ -1471,14 +1451,26 @@ open class MainService : Service() {
     private fun getNotificationStatusText(): String {
         return when {
             isWakeUpAlarmRinging -> getString(R.string.wakeup_alarm_text)
-            isWakeUpAlarmSnoozed -> getString(R.string.wakeup_alarm_snoozed_text)
-            !isEnabled -> getString(R.string.timer_off)
-            isFading || isActive -> {
+            isWakeUpAlarmSnoozed -> getString(R.string.wakeup_alarm_snoozed_text, formatSnoozedUntilTime())
+            !isEnabled -> ""
+            isFading -> getString(R.string.notification_fading_text)
+            isActive -> {
                 val timeStr = formatTargetTime()
-                if (timeStr.isNotEmpty()) "\u23F8\uFE0E $timeStr" else ""
+                if (timeStr.isNotEmpty()) getString(R.string.active_text, timeStr) else ""
             }
             else -> getString(R.string.waiting_title)
         }
+    }
+
+    private fun formatSnoozedUntilTime(): String {
+        val untilMs = preferences?.getLong(PreferenceKeys.KEY_WAKEUP_ALARM_SNOOZED_UNTIL_MS, 0L) ?: 0L
+        val timeMs = if (untilMs > System.currentTimeMillis()) {
+            untilMs
+        } else {
+            System.currentTimeMillis() + SNOOZE_DURATION_MS
+        }
+        val timeFormat = android.text.format.DateFormat.getTimeFormat(this)
+        return timeFormat.format(Date(timeMs))
     }
 
     private fun buildNotificationToggleAction(): Notification.Action {
@@ -1498,21 +1490,13 @@ open class MainService : Service() {
     }
 
     private fun notificationClickIntent(): PendingIntent {
-        return if (shouldShowAwakeAction()) {
-            val intent = Intent(this, MainService::class.java).setAction(ACTION_NOTIFICATION_CLICK)
-            getServicePendingIntent(
-                REQUEST_CODE_DISMISS, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )!!
-        } else {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            PendingIntent.getActivity(
-                this, REQUEST_CODE_DISMISS, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
+        return PendingIntent.getActivity(
+            this, REQUEST_CODE_DISMISS, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -1619,7 +1603,6 @@ open class MainService : Service() {
         const val ACTION_ALARM_EXPIRY = "com.bas080.autosleepdroid.ALARM_EXPIRY"
         const val ACTION_WAKEUP_ALARM_EXPIRY = "com.bas080.autosleepdroid.AUTO_SLEEP_ALARM_EXPIRY"
         const val ACTION_AWAKE = "com.bas080.autosleepdroid.AWAKE"
-        const val ACTION_NOTIFICATION_CLICK = "com.bas080.autosleepdroid.NOTIFICATION_CLICK"
         const val ACTION_UPDATE_NOTIFICATION = "com.bas080.autosleepdroid.UPDATE_NOTIFICATION"
         const val EXTRA_DURATION = "com.bas080.autosleepdroid.DURATION"
         const val ALARM_SEARCH_NAME = "Auto Sleep"

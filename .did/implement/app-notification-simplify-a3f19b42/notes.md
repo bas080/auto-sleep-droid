@@ -1,0 +1,22 @@
+# Simplify notification: click opens settings only, text-only content
+
+## Request (@bas080)
+- Remove the "click notification to mark awake" feature. Tapping the notification must only open the settings (main UI).
+- Notification text: no emoji, short, text only. Show status only when something is on / an action is upcoming (no "sleep timer is off" line).
+- User approved copy: ringing "Alarm ringing — volume or flip to snooze", snoozed "Snoozed until HH:MM", countdown "Fades out at HH:MM", fading "Fading volume — pausing media", waiting "Waiting for playback", scheduled alarm line "Alarm at HH:MM" (user rejected "Wake at ..." as inaccurate).
+
+## Implementation
+- MainService: notificationClickIntent() now always returns a MainActivity activity PendingIntent; removed ACTION_NOTIFICATION_CLICK, handleNotificationClickAction(), and shouldShowAwakeAction() (no longer used by production code).
+- Title is always the app name (removed notification_click_when_awake).
+- Removed the ⏰/⏸ (U+23F0/U+23F8) emoji prefixes; countdown now uses existing active_text "Fades out at %1$s".
+- Added KEY_WAKEUP_ALARM_SNOOZED_UNTIL_MS persisted at snooze time so "Snoozed until HH:MM" shows the real re-ring time; cleared whenever the alarm leaves the snoozed state.
+- "Alarm at HH:MM" line suppressed while ringing/snoozed (redundant with status).
+- Removed now-unused timer_off string (en + es).
+- Tests: awake-window click intent now asserted to open MainActivity; click-triggers-awake and repeated-click tests removed; new testNotificationShowsTextOnlyContentWhenRinging.
+- Docs: manual.html (Notification Controls + Stop Alarm sections) and README alarm flow updated.
+
+## Verification
+- Local build not possible in sandbox (no JDK/Android SDK); validated via GitHub Actions on PR.
+
+## Open questions
+- None blocking. Physical device verification (ringing/snoozed text, tap-to-open behavior) pending user confirmation before moving to .did/complete/.
