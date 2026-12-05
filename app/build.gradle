@@ -78,6 +78,9 @@ android {
         targetTests = ["com.bas080.autosleepdroid.*"]
         outputFormats = ["HTML", "XML"]
         timestampedReports = false
+        withHistory = true
+        historyInputLocation = "${buildDir}/pitest-history.bin"
+        historyOutputLocation = "${buildDir}/pitest-history.bin"
         threads = 4
         failWhenNoMutations = false
     }
