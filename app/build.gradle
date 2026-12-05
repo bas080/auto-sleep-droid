@@ -79,7 +79,6 @@ android {
         outputFormats = ["HTML", "XML"]
         timestampedReports = false
         threads = 4
-        excludeMockableAndroidJar = true
         failWhenNoMutations = false
     }
 
