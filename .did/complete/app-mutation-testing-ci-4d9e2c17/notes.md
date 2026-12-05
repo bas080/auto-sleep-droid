@@ -27,3 +27,8 @@
 
 ## Open questions
 - None blocking. Once the first reports are stable, consider a mutationThreshold and removing continue-on-error.
+
+## Completion
+- PR #249 merged to master (d9ae7ca).
+- First master-push run (47578799468) verified the full pipeline: coverage 28s, analysis 2911s, 2284 mutations, 1859 killed = 81%, `pitestDebug` exit 0, `BUILD SUCCESSFUL in 48m 37s`.
+- `mutation-report.zip` attached to the `latest` release; PIT history cache saved (`pitest-history-d9ae7ca...`, 130 KB) so subsequent master pushes run incrementally.
