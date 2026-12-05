@@ -25,5 +25,10 @@
 - Implemented resumeMediaViaMediaSession() (KEYCODE_MEDIA_PLAY down + up with same 50 ms key-up delay); manual "I'm Awake" still never resumes media.
 - Test added: testSnoozeThresholdAutoAwakeResumesMediaWithPlayKey.
 
+## Follow-up (@bas080): no "I'm Awake" tap remains
+- Confirmed: after removing the notification click path, nothing in the app sends ACTION_AWAKE; label_awake/action_awake/desc_awake strings are unused.
+- Awake is reached only automatically: after 3 snoozes (volume/flip, now with media play resume) or via existing awake-window detection.
+- Manual corrected to remove the incorrect "tap I'm Awake in the main UI" instruction.
+
 ## Open questions
 - None blocking. Physical device verification (ringing/snoozed text, tap-to-open behavior) pending user confirmation before moving to .did/complete/.

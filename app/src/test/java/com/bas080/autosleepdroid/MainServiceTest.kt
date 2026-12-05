@@ -803,8 +803,8 @@ class MainServiceTest {
         assertNotNull(wakeUpNotification)
 
         val contentText = wakeUpNotification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        assertTrue("Notification content text when alarm is ringing should inform user how to snooze/dismiss: $contentText",
-            contentText.contains("Press volume button to snooze"))
+        assertTrue("Notification content text when alarm is ringing should inform user how to snooze: $contentText",
+            contentText.contains("Alarm ringing"))
 
         assertEquals("Notification should feature 1 action (Disable/Enable toggle)", 1, wakeUpNotification.actions.size)
         assertEquals(context.getString(R.string.action_turn_off), wakeUpNotification.actions[0].title.toString())
@@ -837,8 +837,8 @@ class MainServiceTest {
         assertNotNull(notification)
 
         val contentText = notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        assertTrue("Notification text when timer is off and wake alarm is enabled should contain '\\u23F0': $contentText",
-            contentText.contains("\u23F0"))
+        assertTrue("Notification text when timer is off and wake alarm is enabled should contain 'Alarm at': $contentText",
+            contentText.contains("Alarm at"))
     }
 
     @Test
@@ -1141,7 +1141,7 @@ class MainServiceTest {
         assertNotNull(notification)
 
         val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        assertTrue("Notification while timer active should contain '\\u23F0': $text", text.contains("\u23F0"))
+        assertTrue("Notification while timer active should contain 'Alarm at': $text", text.contains("Alarm at"))
     }
 
     @Test
