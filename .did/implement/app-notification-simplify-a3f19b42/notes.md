@@ -18,5 +18,12 @@
 ## Verification
 - Local build not possible in sandbox (no JDK/Android SDK); validated via GitHub Actions on PR.
 
+
+## Follow-up request (@bas080): resume media on auto-awake
+- After three snoozes the user is considered awake (existing handleAwakeAction path, incl. Health Connect record when enabled).
+- On that automatic path only, dispatch a media session PLAY key down/up so media paused by the timer resumes.
+- Implemented resumeMediaViaMediaSession() (KEYCODE_MEDIA_PLAY down + up with same 50 ms key-up delay); manual "I'm Awake" still never resumes media.
+- Test added: testSnoozeThresholdAutoAwakeResumesMediaWithPlayKey.
+
 ## Open questions
 - None blocking. Physical device verification (ringing/snoozed text, tap-to-open behavior) pending user confirmation before moving to .did/complete/.
