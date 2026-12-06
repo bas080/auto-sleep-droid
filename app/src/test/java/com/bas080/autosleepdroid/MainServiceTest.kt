@@ -2264,14 +2264,14 @@ class MainServiceTest {
         service.onStartCommand(
             Intent(context, MainService::class.java).setAction(MainService.ACTION_ALARM_EXPIRY), 0, 1)
 
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(2_500L)
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_500L))
 
         val volumeAfterFadeStart = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
         assertTrue("The fade must have started and lowered the volume", volumeAfterFadeStart < 10)
 
         controller.destroy()
 
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(60_000L)
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(60_000L))
 
         assertEquals("Destroying the service must cancel pending fade steps",
             volumeAfterFadeStart,

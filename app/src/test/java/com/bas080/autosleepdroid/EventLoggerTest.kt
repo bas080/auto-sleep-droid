@@ -227,4 +227,27 @@ class EventLoggerTest {
 
         EventLogger.setListener(null)
     }
+
+    @Test
+    fun testFormatColoredEventStripsLevelMarkersAndBoldsHighImportance() {
+        EventLogger.log(context, EventLogger.LEVEL_NORMAL, "Marker strip message")
+        EventLogger.log(context, EventLogger.LEVEL_HIGH, "Bold high message")
+
+        val events = EventLogger.getEvents(context)
+        assertEquals(2, events.size)
+
+        val formattedNormal = EventLogger.formatColoredEvent(context, events[0]) as Spanned
+        assertFalse("The normal level marker must be stripped from the display text",
+            formattedNormal.toString().contains('\u0001'))
+        assertTrue(formattedNormal.toString().contains("Marker strip message"))
+
+        val formattedHigh = EventLogger.formatColoredEvent(context, events[1]) as Spanned
+        val boldSpans = formattedHigh.getSpans(
+            0, formattedHigh.length, android.text.style.StyleSpan::class.java)
+        assertEquals("High importance messages must carry exactly one bold span", 1, boldSpans.size)
+        assertEquals(android.graphics.Typeface.BOLD, boldSpans[0].getStyle())
+        val highColors = formattedHigh.getSpans(
+            0, formattedHigh.length, ForegroundColorSpan::class.java)
+        assertEquals("Timestamp and message must each carry a color span", 2, highColors.size)
+    }
 }

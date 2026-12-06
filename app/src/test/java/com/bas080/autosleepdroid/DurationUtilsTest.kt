@@ -68,4 +68,26 @@ class DurationUtilsTest {
         assertEquals(-1, DurationUtils.parseDurationMinutes("  ", DurationUtils.DefaultUnit.HOURS))
         assertEquals(-1, DurationUtils.parseDurationMinutes("0", DurationUtils.DefaultUnit.HOURS))
     }
+
+    @Test
+    fun testParseDurationMinutesBoundaryValues() {
+        // Fractions that round down to zero minutes are rejected
+        assertEquals(-1, DurationUtils.parseDurationMinutes("0.4"))
+        assertEquals(-1, DurationUtils.parseDurationMinutes("0,4"))
+        assertEquals(-1, DurationUtils.parseDurationMinutes("0.4m"))
+
+        // Zero components are rejected in compound patterns
+        assertEquals(-1, DurationUtils.parseDurationMinutes("0h0m"))
+        assertEquals(-1, DurationUtils.parseDurationMinutes("0m30s"))
+        assertEquals(-1, DurationUtils.parseDurationMinutes("0h30s"))
+        assertEquals(-1, DurationUtils.parseDurationMinutes("0h0m30s"))
+
+        // The largest representable minute value is still accepted
+        assertEquals(Int.MAX_VALUE, DurationUtils.parseDurationMinutes("2147483647"))
+        assertEquals(Int.MAX_VALUE, DurationUtils.parseDurationMinutes("35791394h7m"))
+        assertEquals(Int.MAX_VALUE, DurationUtils.parseDurationMinutes("2147483647m59s"))
+
+        assertEquals("59m", DurationUtils.formatDurationString(59))
+        assertEquals("0m", DurationUtils.formatDurationString(0))
+    }
 }

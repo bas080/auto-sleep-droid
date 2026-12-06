@@ -325,4 +325,57 @@ class PreferenceComputationsTest {
         assertEquals(1, h5)
         assertEquals(10, m5)
     }
+
+    @Test
+    fun testCalculateCurrentWakeTimeSnapsWithinTwelveHours() {
+        val base = Calendar.getInstance()
+        base.set(Calendar.HOUR_OF_DAY, 6)
+        base.set(Calendar.MINUTE, 0)
+        base.set(Calendar.SECOND, 0)
+        base.set(Calendar.MILLISECOND, 0)
+        val baseMs = base.timeInMillis
+
+        assertEquals("A wake time later today must stay on the same day",
+            baseMs, PreferenceComputations.calculateCurrentWakeTime(baseMs + 3_600_000L, 6, 0))
+        assertEquals("Exactly twelve hours ahead must not roll to the next day",
+            baseMs, PreferenceComputations.calculateCurrentWakeTime(baseMs + 12 * 3_600_000L, 6, 0))
+        assertEquals("More than twelve hours ahead must roll to the next day",
+            baseMs + 24 * 3_600_000L,
+            PreferenceComputations.calculateCurrentWakeTime(baseMs + 12 * 3_600_000L + 1, 6, 0))
+        assertEquals("Exactly twelve hours behind must not roll to the previous day",
+            baseMs, PreferenceComputations.calculateCurrentWakeTime(baseMs - 12 * 3_600_000L, 6, 0))
+        assertEquals("More than twelve hours behind must roll to the previous day",
+            baseMs - 24 * 3_600_000L,
+            PreferenceComputations.calculateCurrentWakeTime(baseMs - 12 * 3_600_000L - 1, 6, 0))
+    }
+
+    @Test
+    fun testCalculateElasticStepMinutesHalfDayBoundary() {
+        assertEquals("Exactly half a day of drift must still deduct at the max step",
+            30, PreferenceComputations.calculateElasticStepMinutes(0, 0, 12, 0))
+        assertEquals("One minute past half a day must stop deducting",
+            0, PreferenceComputations.calculateElasticStepMinutes(0, 0, 11, 59))
+    }
+
+    @Test
+    fun testGetSessionPhaseBoundaries() {
+        val wakeTime = 1_000_000L
+        val minSleep = 10_000L
+        val windowStart = wakeTime - 12_000L
+        val preAlarmStart = wakeTime - 5_000L
+
+        assertEquals("The wake time itself must be the alarm phase",
+            SessionPhase.ALARM, getSessionPhase(wakeTime, wakeTime, minSleep, true))
+        assertEquals("The pre-alarm window start is inclusive",
+            SessionPhase.PRE_ALARM_WINDOW,
+            getSessionPhase(preAlarmStart, wakeTime, minSleep, false))
+        assertEquals("Just before the pre-alarm window must be active sleep",
+            SessionPhase.INITIATION_AND_ACTIVE_SLEEP,
+            getSessionPhase(preAlarmStart - 1, wakeTime, minSleep, false))
+        assertEquals("The initiation window start is inclusive",
+            SessionPhase.INITIATION_AND_ACTIVE_SLEEP,
+            getSessionPhase(windowStart, wakeTime, minSleep, false))
+        assertEquals("Just before the initiation window must be idle",
+            SessionPhase.IDLE, getSessionPhase(windowStart - 1, wakeTime, minSleep, false))
+    }
 }

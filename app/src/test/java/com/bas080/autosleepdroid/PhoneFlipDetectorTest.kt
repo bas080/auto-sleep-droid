@@ -222,4 +222,72 @@ class PhoneFlipDetectorTest {
         event.values[2] = z
         return event
     }
+
+    @Test
+    fun testTieBreakerOrientationsKeepOneOrientationClass() {
+        var flipCount = 0
+        val detector = createDebouncedDetector { flipCount++ }
+        val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+
+        fakeClockMs = 1_000L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 9.81f, 0.0f, 0.0f))
+
+        fakeClockMs = 1_100L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 6.0f, 6.0f, 2.4f))
+        fakeClockMs = 1_600L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 6.0f, 6.0f, 2.4f))
+        assertEquals("Equal |x| and |y| must not alternate orientation classes", 0, flipCount)
+
+        fakeClockMs = 1_700L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 6.0f, -6.0f, 2.4f))
+        fakeClockMs = 2_200L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 6.0f, -6.0f, 2.4f))
+        assertEquals("The y sign must not matter when |x| equals |y|", 0, flipCount)
+
+        fakeClockMs = 2_300L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 6.5f, 2.0f, 6.5f))
+        fakeClockMs = 2_800L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 6.5f, 2.0f, 6.5f))
+        assertEquals("Equal |z| and |x| must classify as the face orientation", 1, flipCount)
+
+        fakeClockMs = 2_900L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, -6.5f, 2.0f, 6.5f))
+        fakeClockMs = 3_400L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, -6.5f, 2.0f, 6.5f))
+        assertEquals("The x sign must not matter when |z| equals |x|", 1, flipCount)
+
+        fakeClockMs = 3_500L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 2.0f, 6.5f, 6.5f))
+        fakeClockMs = 4_000L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 2.0f, 6.5f, 6.5f))
+        assertEquals("Equal |z| and |y| must classify as the face orientation", 1, flipCount)
+
+        fakeClockMs = 4_100L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 0.0f, 0.0f, 9.81f))
+        fakeClockMs = 4_200L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 0.0f, 0.0f, -9.81f))
+        fakeClockMs = 4_700L
+        detector.onSensorChanged(createAccelerometerEvent(accelerometer, 0.0f, 0.0f, -9.81f))
+        assertEquals("A genuine flip after tie samples must still be detected", 2, flipCount)
+    }
+
+    @Test
+    fun testFlipFiresExactlyAtSettleHoldBoundary() {
+        var flipCount = 0
+        val detector = createDebouncedDetector { flipCount++ }
+        val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val faceUpEvent = createAccelerometerEvent(accelerometer, 0.0f, 0.0f, 9.81f)
+        val faceDownEvent = createAccelerometerEvent(accelerometer, 0.0f, 0.0f, -9.81f)
+
+        fakeClockMs = 1_000L
+        detector.onSensorChanged(faceUpEvent)
+
+        fakeClockMs = 1_100L
+        detector.onSensorChanged(faceDownEvent)
+        assertEquals(0, flipCount)
+
+        fakeClockMs = 1_500L
+        detector.onSensorChanged(faceDownEvent)
+        assertEquals("A candidate held for exactly the settle duration must flip", 1, flipCount)
+    }
 }
