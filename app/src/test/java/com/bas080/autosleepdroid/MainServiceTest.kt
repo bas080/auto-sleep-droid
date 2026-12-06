@@ -1949,9 +1949,11 @@ class MainServiceTest {
 
         val loggedLines = mutableListOf<String>()
         EventLogger.setListener { line -> loggedLines.add(line) }
+        HealthConnectManager.setClientForTesting(null, false)
         try {
             service.onStartCommand(Intent(context, MainService::class.java).setAction(MainService.ACTION_AWAKE), 0, 1)
         } finally {
+            HealthConnectManager.setClientForTesting(null, null)
             EventLogger.setListener(null)
         }
 
@@ -1973,9 +1975,11 @@ class MainServiceTest {
 
         val loggedLines = mutableListOf<String>()
         EventLogger.setListener { line -> loggedLines.add(line) }
+        HealthConnectManager.setClientForTesting(null, false)
         try {
             service.onStartCommand(Intent(context, MainService::class.java).setAction(MainService.ACTION_AWAKE), 0, 1)
         } finally {
+            HealthConnectManager.setClientForTesting(null, null)
             EventLogger.setListener(null)
         }
 
@@ -1996,9 +2000,11 @@ class MainServiceTest {
 
         val loggedLines = mutableListOf<String>()
         EventLogger.setListener { line -> loggedLines.add(line) }
+        HealthConnectManager.setClientForTesting(null, false)
         try {
             service.onStartCommand(Intent(context, MainService::class.java).setAction(MainService.ACTION_AWAKE), 0, 1)
         } finally {
+            HealthConnectManager.setClientForTesting(null, null)
             EventLogger.setListener(null)
         }
 
