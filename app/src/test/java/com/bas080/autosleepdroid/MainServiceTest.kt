@@ -20,9 +20,9 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.SensorBuilder
 import org.robolectric.shadows.ShadowAlarmManager
 import org.robolectric.shadows.ShadowNotificationManager
-import org.robolectric.shadows.ShadowSensor
 import org.robolectric.shadows.ShadowToast
 import java.util.Calendar
 
@@ -1693,7 +1693,7 @@ class MainServiceTest {
 
         val alarms = shadowAlarmManager.scheduledAlarms
         assertEquals("Timer expiry alarm must be scheduled", 1, alarms.size)
-        assertEquals(AlarmManager.RTC_WAKEUP, alarms[0].type)
+        assertEquals(AlarmManager.RTC_WAKEUP, alarms[0].getType())
         assertEquals("Alarm must fire at the requested trigger time", triggerAt, alarms[0].getTriggerAtMs())
         assertEquals("With exact alarm permission the alarm must be exact", 0L, alarms[0].getWindowLengthMs())
     }
@@ -2128,7 +2128,8 @@ class MainServiceTest {
     @Test
     fun testOnDestroyStopsPhoneFlipDetector() {
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
-        Shadows.shadowOf(sensorManager).addSensor(ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER))
+        Shadows.shadowOf(sensorManager)
+            .addSensor(SensorBuilder.newBuilder().setType(Sensor.TYPE_ACCELEROMETER).build())
 
         val controller = Robolectric.buildService(MainService::class.java)
         val service = controller.create().get()
