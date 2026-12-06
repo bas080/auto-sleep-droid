@@ -2156,6 +2156,7 @@ class MainServiceTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
     fun testServiceCreationSchedulesWakeUpGoalAlarmClock() {
         val now = System.currentTimeMillis()
         val calCurrent = Calendar.getInstance()
