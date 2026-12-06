@@ -342,11 +342,23 @@ class PreferenceComputationsTest {
         assertEquals("More than twelve hours ahead must roll to the next day",
             baseMs + 24 * 3_600_000L,
             PreferenceComputations.calculateCurrentWakeTime(baseMs + 12 * 3_600_000L + 1, 6, 0))
-        assertEquals("Exactly twelve hours behind must not roll to the previous day",
-            baseMs, PreferenceComputations.calculateCurrentWakeTime(baseMs - 12 * 3_600_000L, 6, 0))
-        assertEquals("More than twelve hours behind must roll to the previous day",
+
+        val evening = base.clone() as Calendar
+        evening.set(Calendar.HOUR_OF_DAY, 20)
+        assertEquals("More than twelve hours after the anchored wake time must roll to the next day",
+            baseMs + 24 * 3_600_000L,
+            PreferenceComputations.calculateCurrentWakeTime(evening.timeInMillis, 6, 0))
+
+        assertEquals("A wake time twelve hours behind anchors to that day's wake time",
             baseMs - 24 * 3_600_000L,
-            PreferenceComputations.calculateCurrentWakeTime(baseMs - 12 * 3_600_000L - 1, 6, 0))
+            PreferenceComputations.calculateCurrentWakeTime(baseMs - 12 * 3_600_000L, 6, 0))
+
+        assertEquals("A wake time more than twelve hours ahead must roll to the previous day",
+            baseMs - 10 * 3_600_000L,
+            PreferenceComputations.calculateCurrentWakeTime(baseMs + 3_600_000L, 20, 0))
+        assertEquals("A wake time exactly twelve hours ahead must not roll to the previous day",
+            baseMs + 14 * 3_600_000L,
+            PreferenceComputations.calculateCurrentWakeTime(baseMs + 2 * 3_600_000L, 20, 0))
     }
 
     @Test

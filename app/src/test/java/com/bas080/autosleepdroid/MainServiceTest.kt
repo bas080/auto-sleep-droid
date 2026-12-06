@@ -2255,15 +2255,12 @@ class MainServiceTest {
         preferences.edit()
             .putBoolean("active", true)
             .putInt("duration_minutes", 10)
-            .putLong("timer_ends_at", System.currentTimeMillis() - 1000L)
+            .putLong("timer_ends_at", System.currentTimeMillis() + 1_000L)
             .commit()
 
         val controller = Robolectric.buildService(MainService::class.java)
         val service = controller.create().get()
         assertNotNull(service)
-
-        service.onStartCommand(
-            Intent(context, MainService::class.java).setAction(MainService.ACTION_ALARM_EXPIRY), 0, 1)
 
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_500L))
 
