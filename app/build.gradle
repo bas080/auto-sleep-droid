@@ -82,7 +82,7 @@ android {
         historyInputLocation = "${buildDir}/pitest-history.bin"
         historyOutputLocation = "${buildDir}/pitest-history.bin"
         threads = 4
-        timeoutConstant = 60000
+        timeoutConstInMillis = 60000
         failWhenNoMutations = false
     }
 
