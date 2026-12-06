@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.hardware.Sensor
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -2152,5 +2153,128 @@ class MainServiceTest {
 
         assertFalse("Destroying the service must stop the flip detector",
             registeredField.getBoolean(detector))
+    }
+
+    @Test
+    fun testServiceCreationSchedulesWakeUpGoalAlarmClock() {
+        val now = System.currentTimeMillis()
+        val calCurrent = Calendar.getInstance()
+        calCurrent.timeInMillis = now
+        calCurrent.set(Calendar.HOUR_OF_DAY, 12)
+        calCurrent.set(Calendar.MINUTE, 0)
+        calCurrent.set(Calendar.SECOND, 0)
+        calCurrent.set(Calendar.MILLISECOND, 0)
+        if (calCurrent.timeInMillis <= now) {
+            calCurrent.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        val expectedTrigger = calCurrent.timeInMillis
+
+        preferences.edit()
+            .putBoolean("wake_up_goal_enabled", true)
+            .putInt("current_wake_hour", 12)
+            .putInt("current_wake_minute", 0)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        controller.create()
+
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarmManager = Shadows.shadowOf(alarmManager)
+
+        val clockAlarms = shadowAlarmManager.scheduledAlarms
+            .filter { alarm -> alarm.getAlarmClockInfo() != null }
+        assertEquals("Enabling the wake-up goal must register exactly one alarm-clock alarm",
+            1, clockAlarms.size)
+        val clockInfo = clockAlarms[0].getAlarmClockInfo()!!
+        assertEquals("The wake-up alarm must fire at the computed current wake time",
+            expectedTrigger, clockInfo.getTriggerTime())
+        assertEquals("The registered wake-up alarm must target the expiry action",
+            MainService.ACTION_WAKEUP_ALARM_EXPIRY,
+            Shadows.shadowOf(clockAlarms[0].operation).savedIntent.action)
+        assertEquals("The scheduled time must be persisted as the last scheduled wake alarm",
+            expectedTrigger, preferences.getLong(MainService.KEY_WAKEUP_LAST_SCHEDULED_MS, 0L))
+    }
+
+    @Test
+    fun testOnDestroyUnregistersReceiversAndClearsRingingState() {
+        preferences.edit()
+            .putBoolean("wake_up_goal_enabled", true)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        service.onStartCommand(
+            Intent(context, MainService::class.java).setAction(MainService.ACTION_WAKEUP_ALARM_EXPIRY), 0, 1)
+
+        assertTrue("Ringing the alarm must mark the ringing preference",
+            preferences.getBoolean(PreferenceKeys.KEY_WAKEUP_ALARM_RINGING, false))
+
+        val application = context.applicationContext as android.app.Application
+        val volumeAction = "android.media.VOLUME_CHANGED_ACTION"
+        val dndAction = NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED
+        assertTrue("Ringing must register the volume observer",
+            Shadows.shadowOf(application).registeredReceivers.any { it.intentFilter.hasAction(volumeAction) })
+        assertTrue("Creation must register the DND receiver",
+            Shadows.shadowOf(application).registeredReceivers.any { it.intentFilter.hasAction(dndAction) })
+
+        val audioCallbackField = MainService::class.java.getDeclaredField("audioPlaybackCallback")
+        audioCallbackField.isAccessible = true
+        val ringingField = MainService::class.java.getDeclaredField("isWakeUpAlarmRinging")
+        ringingField.isAccessible = true
+        val preferenceManagerField = MainService::class.java.getDeclaredField("preferenceManager")
+        preferenceManagerField.isAccessible = true
+        val preferenceManager = preferenceManagerField.get(service) as PreferenceManager
+
+        controller.destroy()
+
+        assertFalse("Destroying must unregister the volume observer",
+            Shadows.shadowOf(application).registeredReceivers.any { it.intentFilter.hasAction(volumeAction) })
+        assertFalse("Destroying must unregister the DND receiver",
+            Shadows.shadowOf(application).registeredReceivers.any { it.intentFilter.hasAction(dndAction) })
+        assertNull("Destroying must unregister the audio playback callback",
+            audioCallbackField.get(service))
+        assertFalse("Destroying must reset the ringing flag",
+            ringingField.get(service) as Boolean)
+        assertFalse("Destroying must clear the ringing preference",
+            preferences.contains(PreferenceKeys.KEY_WAKEUP_ALARM_RINGING))
+        assertFalse("Destroying must clear the snoozed preference",
+            preferences.contains(PreferenceKeys.KEY_WAKEUP_ALARM_SNOOZED))
+        assertTrue("Destroying must shut down the preference manager listeners",
+            preferenceManager.keyListeners.isEmpty())
+        assertTrue("Destroying must dispose the preference manager effects",
+            preferenceManager.activeEffects.isEmpty())
+    }
+
+    @Test
+    fun testOnDestroyCancelsPendingFadeSteps() {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 10, 0)
+
+        preferences.edit()
+            .putBoolean("active", true)
+            .putInt("duration_minutes", 10)
+            .putLong("timer_ends_at", System.currentTimeMillis() - 1000L)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+        assertNotNull(service)
+
+        service.onStartCommand(
+            Intent(context, MainService::class.java).setAction(MainService.ACTION_ALARM_EXPIRY), 0, 1)
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(2_500L)
+
+        val volumeAfterFadeStart = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        assertTrue("The fade must have started and lowered the volume", volumeAfterFadeStart < 10)
+
+        controller.destroy()
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(60_000L)
+
+        assertEquals("Destroying the service must cancel pending fade steps",
+            volumeAfterFadeStart,
+            audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
     }
 }
