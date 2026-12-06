@@ -22,3 +22,11 @@
 - `.github/workflows/android-release.yml`: workflow-level `RUN_MUTATION` env = push events, or pull requests labelled `mutation`.
 - PIT history restore, `pitestDebug` run, and report artifact upload now key off `RUN_MUTATION`; the release attachment stays `push`-only so PR runs can never touch the `latest` release.
 - Usage: add the `mutation` label to a PR that touches core logic (MainService, alarms, safeguard/HC math); the run is incremental via the shared `pitest-history-` restore prefix. Regular PRs are unchanged and stay fast.
+
+## Follow-up: PIT run on PR #250 with `mutation` label (run 47704933127)
+- First labelled run aborted: PIT refuses to analyse with a red suite; `testProcessSleepSessionWritesHealthConnectAtMinimumDurationBoundary` failed in the coverage minion because `HealthConnectClient.getSdkStatus()` throws `ServiceNotFoundException` there.
+- Fix: the three Health Connect gate tests now call `HealthConnectManager.setClientForTesting(null, false)`, short-circuiting SDK detection so the write path is synchronous and SDK-free in both Robolectric and PIT environments (commit 3145400).
+- Labelled run then completed green: `pitestDebug` BUILD SUCCESSFUL in 23m 1s; TIMED_OUT 1,672 -> 1.
+- Results: 2,284 mutants -> 1,181 KILLED (51.7%), 854 SURVIVED, 248 NO_COVERAGE, 1 TIMED_OUT. The old 81.4% "score" counted timeouts as detected; the honest baseline was 187 proven kills.
+- Targeted clusters killed: processSleepSession 10->3 survivors, min-sleep safeguard 5->2, snoozeWakeUpAlarm 6->2, beginFadeOut/runFadeStep mostly killed, onCancelAlarm killed, calculateSleepSessionStartTime 8->6.
+- Remaining valid concerns (top): wake-alarm `scheduleAlarmClockInternal` setAlarmClock path unasserted; `onDestroy` cleanup chain (observers, receivers, callbacks, PreferenceManager.shutdown) removable; HealthConnectSessionWriter coroutine path (17 survivors); pure helpers DurationUtils, PhoneFlipDetector.orientationFor, PreferenceComputations, EventLogFormatter.
