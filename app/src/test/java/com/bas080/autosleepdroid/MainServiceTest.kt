@@ -1746,7 +1746,7 @@ class MainServiceTest {
         val alarms = shadowAlarmManager.scheduledAlarms
         assertEquals("Snoozing must register a new alarm with AlarmManager", 1, alarms.size)
         val clockInfo = alarms[0].getAlarmClockInfo()
-        assertNotNull("Snooze must use an AlarmClock alarm so it re-rings", clockInfo)
+            ?: throw AssertionError("Snooze must use an AlarmClock alarm so it re-rings")
         val expectedTrigger = before + AppDefaults.SNOOZE_DURATION_MS
         assertTrue("Snooze alarm must fire one snooze duration later",
             Math.abs(clockInfo.getTriggerTime() - expectedTrigger) < 60_000L)
