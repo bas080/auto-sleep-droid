@@ -17,3 +17,8 @@
 
 ## Verification
 - No local JDK in the agent sandbox; `./gradlew :app:testDebugUnitTest` and `./gradlew pitestDebug` to be verified by CI ("Test, Build & Publish APK").
+
+## Follow-up: label-gated mutation runs on PRs (@bas080 request)
+- `.github/workflows/android-release.yml`: workflow-level `RUN_MUTATION` env = push events, or pull requests labelled `mutation`.
+- PIT history restore, `pitestDebug` run, and report artifact upload now key off `RUN_MUTATION`; the release attachment stays `push`-only so PR runs can never touch the `latest` release.
+- Usage: add the `mutation` label to a PR that touches core logic (MainService, alarms, safeguard/HC math); the run is incremental via the shared `pitest-history-` restore prefix. Regular PRs are unchanged and stay fast.
