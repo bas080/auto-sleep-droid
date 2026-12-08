@@ -135,18 +135,16 @@ open class MainService : Service() {
             return
         }
 
-        initializeEnabledTimerState(params.savedEndsAt, params.initialVolume, params.musicActive, now)
+        initializeEnabledTimerState(params.savedEndsAt, params.musicActive, now)
     }
 
     private fun initializeEnabledTimerState(
         savedEndsAt: Long,
-        initialVolume: Int,
         musicActive: Boolean,
         now: Long
     ) {
         when {
-            savedEndsAt > now -> startTimer(configuredDurationMinutes, savedEndsAt, false)
-            savedEndsAt > 0L && savedEndsAt <= now -> beginFadeOut(initialVolume)
+            savedEndsAt > 0L -> startTimer(configuredDurationMinutes, savedEndsAt, false)
             musicActive -> startTimer(configuredDurationMinutes, now + configuredDurationMinutes * MS_PER_MINUTE, true)
             else -> transitionTo(State.WAITING)
         }

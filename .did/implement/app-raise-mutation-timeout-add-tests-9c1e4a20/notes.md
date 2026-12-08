@@ -39,3 +39,9 @@
 - Cluster deltas (survivors): scheduleAlarmClockInternal 3->2, onDestroy 10->3, cancelTimerCallbacks 6->4, DurationUtils 16->13, PhoneFlipDetector 12->7, EventLogger 24->21, PreferenceComputations 11->5, FeedbackEmailHelper 8->5.
 - Remaining survivors in these clusters are dominated by Kotlin `Intrinsics.checkNotNull` removals (unkillable framework noise), documented equivalents (PhoneFlipDetector sign negations, EventLogger timestamp boundary, FeedbackEmailHelper memory division in Robolectric), log-call removals, and defense-in-depth callback cancels masked by state guards.
 - Larger untouched fish: HealthConnectSessionWriter coroutine path (~17 survivors) and the UI logic layer (~350 survivors).
+
+## Follow-up: fix #251 and remove the dead create-time fade call (@bas080 request)
+- `MainService.initializeEnabledTimerState` called `beginFadeOut(initialVolume)` while the state machine was still `OFF`; since `isEnabled = state != State.OFF`, the guard in `beginFadeOut` always rejected it - a call that could never do anything (dead effect), and the reason a create-time expired timer never faded (issue #251).
+- Fix: collapse the two `savedEndsAt > 0L` branches into one `startTimer(configuredDurationMinutes, savedEndsAt, false)`. A timer that expired while the service was down now takes the same path as a live timer: `transitionTo(ACTIVE)` -> `scheduleExpiry()` posts the expiry runnable with delay `max(0, timerEndsAt - now)` = 0 -> `beginFadeOut` -> fade. The now-unused `initialVolume` parameter was dropped.
+- Wake-alarm side effects are safe with a past `timerEndsAt`: `calculateScheduledAlarm` anchors to now's date (next day if <= now), so no past wake alarm can be scheduled; `onScheduleAlarm` with a past trigger simply fires immediately on device.
+- Regression test `testServiceCreationWithExpiredTimerStartsFadeOut`: create with `timer_ends_at = now - 1s`, volume 10 -> fade starts (volume < 10) and runs to completion (volume == 0).

@@ -2275,4 +2275,33 @@ class MainServiceTest {
             volumeAfterFadeStart,
             audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
     }
+
+    @Test
+    fun testServiceCreationWithExpiredTimerStartsFadeOut() {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 10, 0)
+
+        preferences.edit()
+            .putBoolean("active", true)
+            .putInt("duration_minutes", 10)
+            .putLong("timer_ends_at", System.currentTimeMillis() - 1_000L)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+        assertNotNull(service)
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_500L))
+
+        val volumeAfterFadeStart = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        assertTrue("A timer that expired while the service was down must still fade out",
+            volumeAfterFadeStart < 10)
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(60_000L))
+
+        assertEquals("The fade started by a create-time expiry must run to completion",
+            0, audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+
+        controller.destroy()
+    }
 }
