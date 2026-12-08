@@ -2291,6 +2291,9 @@ class MainServiceTest {
         val service = controller.create().get()
         assertNotNull(service)
 
+        assertTrue("A timer that expired while the service was down must enter the fade immediately",
+            service.isFading)
+
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_500L))
 
         val volumeAfterFadeStart = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
@@ -2299,8 +2302,11 @@ class MainServiceTest {
 
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(60_000L))
 
-        assertEquals("The fade started by a create-time expiry must run to completion",
-            0, audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+        assertFalse("The create-time expiry fade must complete", service.isFading)
+        assertEquals("The timer must return to WAITING after the create-time expiry fade completes",
+            MainService.State.WAITING, service.state)
+        assertEquals("After pausing media the pre-fade volume must be restored",
+            10, audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
 
         controller.destroy()
     }
