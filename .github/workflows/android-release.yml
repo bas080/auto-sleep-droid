@@ -16,6 +16,9 @@ on:
         required: true
         type: string
 
+env:
+  RUN_MUTATION: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation')) }}
+
 permissions:
   contents: write
 
@@ -163,7 +166,7 @@ jobs:
             --generate-notes
 
       - name: Restore PIT history
-        if: github.event_name == 'push'
+        if: env.RUN_MUTATION == 'true'
         uses: actions/cache@v6
         with:
           path: app/build/pitest-history.bin
@@ -172,12 +175,12 @@ jobs:
             pitest-history-
 
       - name: Run mutation tests
-        if: github.event_name == 'push'
+        if: env.RUN_MUTATION == 'true'
         continue-on-error: true
         run: ./gradlew pitestDebug
 
       - name: Upload mutation report
-        if: always() && github.event_name == 'push'
+        if: always() && env.RUN_MUTATION == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: mutation-report

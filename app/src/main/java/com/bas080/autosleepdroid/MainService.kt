@@ -145,8 +145,11 @@ open class MainService : Service() {
         now: Long
     ) {
         when {
+            savedEndsAt > 0L && savedEndsAt <= now -> {
+                startTimer(configuredDurationMinutes, savedEndsAt, false)
+                beginFadeOut(initialVolume)
+            }
             savedEndsAt > now -> startTimer(configuredDurationMinutes, savedEndsAt, false)
-            savedEndsAt > 0L && savedEndsAt <= now -> beginFadeOut(initialVolume)
             musicActive -> startTimer(configuredDurationMinutes, now + configuredDurationMinutes * MS_PER_MINUTE, true)
             else -> transitionTo(State.WAITING)
         }

@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.hardware.Sensor
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +21,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.SensorBuilder
+import org.robolectric.shadows.ShadowAlarmManager
 import org.robolectric.shadows.ShadowNotificationManager
 import org.robolectric.shadows.ShadowToast
 import java.util.Calendar
@@ -1675,5 +1679,635 @@ class MainServiceTest {
         // Verify current wake time converged by 30 minutes (from 12:00 toward 07:00 -> 11:30)
         assertEquals(11, preferences.getInt("current_wake_hour", -1))
         assertEquals(30, preferences.getInt("current_wake_minute", -1))
+    }
+
+    @Test
+    fun testOnScheduleAlarmRegistersExactAlarmWhenPermissionGranted() {
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarmManager = Shadows.shadowOf(alarmManager)
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+
+        val triggerAt = System.currentTimeMillis() + 5 * 60_000L
+        service.onScheduleAlarm(triggerAt)
+
+        val alarms = shadowAlarmManager.scheduledAlarms
+        assertEquals("Timer expiry alarm must be scheduled", 1, alarms.size)
+        assertEquals(AlarmManager.RTC_WAKEUP, alarms[0].getType())
+        assertEquals("Alarm must fire at the requested trigger time", triggerAt, alarms[0].getTriggerAtMs())
+        assertEquals("With exact alarm permission the alarm must be exact", 0L, alarms[0].getWindowLengthMs())
+    }
+
+    @Test
+    fun testOnScheduleAlarmFallsBackToAllowWhileIdleWithoutExactPermission() {
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarmManager = Shadows.shadowOf(alarmManager)
+
+        val triggerAt = System.currentTimeMillis() + 5 * 60_000L
+        service.onScheduleAlarm(triggerAt)
+
+        val alarms = shadowAlarmManager.scheduledAlarms
+        assertEquals("Fallback alarm must still be scheduled when exact permission is missing", 1, alarms.size)
+        assertEquals(triggerAt, alarms[0].getTriggerAtMs())
+        assertTrue("Fallback alarm must allow while idle", alarms[0].isAllowWhileIdle())
+        assertTrue("Fallback alarm must not be exact", alarms[0].getWindowLengthMs() != 0L)
+    }
+
+    @Test
+    fun testOnCancelAlarmRemovesScheduledTimerAlarm() {
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarmManager = Shadows.shadowOf(alarmManager)
+
+        service.onScheduleAlarm(System.currentTimeMillis() + 5 * 60_000L)
+        assertEquals(1, shadowAlarmManager.scheduledAlarms.size)
+
+        service.onCancelAlarm()
+
+        assertEquals("Cancelling the timer must remove the scheduled AlarmManager alarm",
+            0, shadowAlarmManager.scheduledAlarms.size)
+    }
+
+    @Test
+    fun testSnoozeWakeUpAlarmSchedulesAlarmClock() {
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarmManager = Shadows.shadowOf(alarmManager)
+
+        val before = System.currentTimeMillis()
+        val snoozeMethod = MainService::class.java.getDeclaredMethod("snoozeWakeUpAlarm")
+        snoozeMethod.isAccessible = true
+        snoozeMethod.invoke(service)
+
+        val alarms = shadowAlarmManager.scheduledAlarms
+        assertEquals("Snoozing must register a new alarm with AlarmManager", 1, alarms.size)
+        val clockInfo = alarms[0].getAlarmClockInfo()
+            ?: throw AssertionError("Snooze must use an AlarmClock alarm so it re-rings")
+        val expectedTrigger = before + AppDefaults.SNOOZE_DURATION_MS
+        assertTrue("Snooze alarm must fire one snooze duration later",
+            Math.abs(clockInfo.getTriggerTime() - expectedTrigger) < 60_000L)
+        assertEquals("Snoozed-until preference must match the registered alarm",
+            clockInfo.getTriggerTime(), preferences.getLong(PreferenceKeys.KEY_WAKEUP_ALARM_SNOOZED_UNTIL_MS, 0L))
+    }
+
+    @Test
+    fun testWakeUpAlarmExpiryClearsSnoozeCountWhenNotSnoozed() {
+        preferences.edit()
+            .putBoolean("wake_up_goal_enabled", true)
+            .putInt(PreferenceKeys.KEY_SNOOZE_COUNT, 2)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        service.onStartCommand(
+            Intent(context, MainService::class.java).setAction(MainService.ACTION_WAKEUP_ALARM_EXPIRY), 0, 1)
+
+        assertFalse("Snooze count must reset when the alarm rings fresh",
+            preferences.contains(PreferenceKeys.KEY_SNOOZE_COUNT))
+    }
+
+    @Test
+    fun testWakeUpAlarmExpiryKeepsSnoozeCountWhileSnoozed() {
+        preferences.edit()
+            .putBoolean("wake_up_goal_enabled", true)
+            .putBoolean(PreferenceKeys.KEY_WAKEUP_ALARM_SNOOZED, true)
+            .putInt(PreferenceKeys.KEY_SNOOZE_COUNT, 2)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        service.onStartCommand(
+            Intent(context, MainService::class.java).setAction(MainService.ACTION_WAKEUP_ALARM_EXPIRY), 0, 1)
+
+        assertEquals("Snooze count must be kept while the alarm is snoozed",
+            2, preferences.getInt(PreferenceKeys.KEY_SNOOZE_COUNT, -1))
+    }
+
+    @Test
+    fun testOnTimerRescheduledSleepAnchoredSafeguardPushesWakeAlarm() {
+        val now = System.currentTimeMillis()
+        val minSleepMin = 120
+        val timerDurationMin = 20
+        val sleepStartMs = now - 10 * 60_000L
+
+        val calCurrent = Calendar.getInstance()
+        calCurrent.timeInMillis = now + 30 * 60_000L
+        val currentHour = calCurrent.get(Calendar.HOUR_OF_DAY)
+        val currentMin = calCurrent.get(Calendar.MINUTE)
+
+        preferences.edit()
+            .putBoolean("wake_up_goal_enabled", true)
+            .putInt("wake_up_goal_hour", currentHour)
+            .putInt("wake_up_goal_minute", currentMin)
+            .putInt("current_wake_hour", currentHour)
+            .putInt("current_wake_minute", currentMin)
+            .putInt("min_sleep_duration_minutes", minSleepMin)
+            .putInt("duration_minutes", timerDurationMin)
+            .putLong("sleep_start_time_ms", sleepStartMs)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        service.onTimerRescheduled()
+
+        val requiredWakeTimeMs = sleepStartMs + Math.max(0L, (minSleepMin - timerDurationMin) * 60_000L)
+        val calRequired = Calendar.getInstance()
+        calRequired.timeInMillis = requiredWakeTimeMs
+
+        assertEquals("Sleep-anchored safeguard must push the wake alarm to sleep start plus required offset",
+            calRequired.get(Calendar.HOUR_OF_DAY), preferences.getInt("current_wake_hour", -1))
+        assertEquals(calRequired.get(Calendar.MINUTE), preferences.getInt("current_wake_minute", -1))
+    }
+
+    @Test
+    fun testSafeguardDoesNotPushWhenRequiredTimeEqualsCurrentAlarm() {
+        val now = System.currentTimeMillis()
+        val timerDurationMin = 30
+
+        val calCurrent = Calendar.getInstance()
+        calCurrent.timeInMillis = now + 25 * 60_000L
+        calCurrent.set(Calendar.SECOND, 0)
+        calCurrent.set(Calendar.MILLISECOND, 0)
+        val timerEndsAt = calCurrent.timeInMillis
+        val currentHour = calCurrent.get(Calendar.HOUR_OF_DAY)
+        val currentMin = calCurrent.get(Calendar.MINUTE)
+
+        preferences.edit()
+            .putBoolean("wake_up_goal_enabled", true)
+            .putInt("wake_up_goal_hour", currentHour)
+            .putInt("wake_up_goal_minute", currentMin)
+            .putInt("current_wake_hour", currentHour)
+            .putInt("current_wake_minute", currentMin)
+            .putInt("min_sleep_duration_minutes", timerDurationMin)
+            .putInt("duration_minutes", timerDurationMin)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        val loggedLines = mutableListOf<String>()
+        EventLogger.setListener { line -> loggedLines.add(line) }
+        try {
+            service.startTimer(timerDurationMin, timerEndsAt, true)
+            service.onTimerRescheduled()
+        } finally {
+            EventLogger.setListener(null)
+        }
+
+        assertTrue("Safeguard must not push the wake alarm when the required wake time equals the alarm",
+            loggedLines.none { it.contains("Pushed wake alarm forward") })
+        assertEquals(currentHour, preferences.getInt("current_wake_hour", -1))
+        assertEquals(currentMin, preferences.getInt("current_wake_minute", -1))
+    }
+
+    @Test
+    fun testSafeguardTreatsFourteenHourOldSleepStartAsStale() {
+        val now = System.currentTimeMillis()
+
+        val calCurrent = Calendar.getInstance()
+        calCurrent.timeInMillis = now + 30 * 60_000L
+        val currentHour = calCurrent.get(Calendar.HOUR_OF_DAY)
+        val currentMin = calCurrent.get(Calendar.MINUTE)
+
+        preferences.edit()
+            .putBoolean("wake_up_goal_enabled", true)
+            .putInt("wake_up_goal_hour", currentHour)
+            .putInt("wake_up_goal_minute", currentMin)
+            .putInt("current_wake_hour", currentHour)
+            .putInt("current_wake_minute", currentMin)
+            .putInt("min_sleep_duration_minutes", 120)
+            .putInt("duration_minutes", 20)
+            .putLong("sleep_start_time_ms", now - 14 * 3600_000L)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        val safeguardMethod = MainService::class.java.getDeclaredMethod(
+            "applyMinSleepSafeguardOnTimerReschedule", SharedPreferences::class.java, Long::class.javaPrimitiveType)
+        safeguardMethod.isAccessible = true
+        safeguardMethod.invoke(service, preferences, now)
+
+        val expectedMs = now + 120 * 60_000L
+        val calExpected = Calendar.getInstance()
+        calExpected.timeInMillis = expectedMs
+
+        assertEquals("A 14h-old sleep start must be treated as stale and fall back to now plus min sleep",
+            calExpected.get(Calendar.HOUR_OF_DAY), preferences.getInt("current_wake_hour", -1))
+        assertEquals(calExpected.get(Calendar.MINUTE), preferences.getInt("current_wake_minute", -1))
+    }
+
+    @Test
+    fun testShouldRecordSleepStartBoundaryConditions() {
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        val method = MainService::class.java.getDeclaredMethod(
+            "shouldRecordSleepStart",
+            Long::class.javaPrimitiveType, Long::class.javaPrimitiveType,
+            Long::class.javaPrimitiveType, Long::class.javaPrimitiveType)
+        method.isAccessible = true
+
+        val now = 1_000_000_000_000L
+        val alarm = now + 20 * 60_000L
+        val window = 36 * 60_000L
+
+        assertTrue("No session yet must record a sleep start",
+            method.invoke(service, now, 0L, alarm, window) as Boolean)
+        assertTrue("A session of exactly 14 hours must be treated as stale and re-recorded",
+            method.invoke(service, now, now - 14 * 3600_000L, alarm, window) as Boolean)
+        assertFalse("A fresh session must not be overwritten",
+            method.invoke(service, now, now - 30 * 60_000L, alarm, window) as Boolean)
+        assertTrue("The window start is inclusive",
+            method.invoke(service, alarm - window, 0L, alarm, window) as Boolean)
+        assertTrue("Recording at exactly the alarm time is allowed",
+            method.invoke(service, alarm, 0L, alarm, window) as Boolean)
+        assertFalse("Before the window no sleep start may be recorded",
+            method.invoke(service, alarm - window - 1L, 0L, alarm, window) as Boolean)
+        assertFalse("After the alarm time no sleep start may be recorded",
+            method.invoke(service, alarm + 1L, 0L, alarm, window) as Boolean)
+    }
+
+    @Test
+    fun testProcessSleepSessionWritesHealthConnectAtMinimumDurationBoundary() {
+        val now = System.currentTimeMillis()
+        preferences.edit()
+            .putBoolean(PreferenceKeys.KEY_HEALTH_CONNECT_ENABLED, true)
+            .putInt(PreferenceKeys.KEY_HC_MIN_DURATION_MINUTES, 30)
+            .putLong(PreferenceKeys.KEY_SLEEP_START_TIME_MS, now - 30 * 60_000L)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        val loggedLines = mutableListOf<String>()
+        EventLogger.setListener { line -> loggedLines.add(line) }
+        HealthConnectManager.setClientForTesting(null, false)
+        try {
+            service.onStartCommand(Intent(context, MainService::class.java).setAction(MainService.ACTION_AWAKE), 0, 1)
+        } finally {
+            HealthConnectManager.setClientForTesting(null, null)
+            EventLogger.setListener(null)
+        }
+
+        assertTrue("A session of exactly the minimum duration must be handed to Health Connect",
+            loggedLines.any { it.contains("Health Connect:") })
+    }
+
+    @Test
+    fun testProcessSleepSessionSkipsHealthConnectBelowMinimumDuration() {
+        val now = System.currentTimeMillis()
+        preferences.edit()
+            .putBoolean(PreferenceKeys.KEY_HEALTH_CONNECT_ENABLED, true)
+            .putInt(PreferenceKeys.KEY_HC_MIN_DURATION_MINUTES, 30)
+            .putLong(PreferenceKeys.KEY_SLEEP_START_TIME_MS, now - 29 * 60_000L)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        val loggedLines = mutableListOf<String>()
+        EventLogger.setListener { line -> loggedLines.add(line) }
+        HealthConnectManager.setClientForTesting(null, false)
+        try {
+            service.onStartCommand(Intent(context, MainService::class.java).setAction(MainService.ACTION_AWAKE), 0, 1)
+        } finally {
+            HealthConnectManager.setClientForTesting(null, null)
+            EventLogger.setListener(null)
+        }
+
+        assertTrue("A session below the minimum duration must not reach Health Connect",
+            loggedLines.none { it.contains("Health Connect:") })
+    }
+
+    @Test
+    fun testProcessSleepSessionSkipsHealthConnectForStaleSession() {
+        val now = System.currentTimeMillis()
+        preferences.edit()
+            .putBoolean(PreferenceKeys.KEY_HEALTH_CONNECT_ENABLED, true)
+            .putLong(PreferenceKeys.KEY_SLEEP_START_TIME_MS, now - 14 * 3600_000L)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        val loggedLines = mutableListOf<String>()
+        EventLogger.setListener { line -> loggedLines.add(line) }
+        HealthConnectManager.setClientForTesting(null, false)
+        try {
+            service.onStartCommand(Intent(context, MainService::class.java).setAction(MainService.ACTION_AWAKE), 0, 1)
+        } finally {
+            HealthConnectManager.setClientForTesting(null, null)
+            EventLogger.setListener(null)
+        }
+
+        assertTrue("A session spanning the full 14h window must not be recorded",
+            loggedLines.none { it.contains("Health Connect:") })
+    }
+
+    @Test
+    fun testCalculateSleepSessionStartTimePrefersTimerAndRejectsStaleWindows() {
+        val now = System.currentTimeMillis()
+        preferences.edit()
+            .putBoolean("wake_up_goal_enabled", false)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        val method = MainService::class.java.getDeclaredMethod(
+            "calculateSleepSessionStartTime", SharedPreferences::class.java, Long::class.javaPrimitiveType)
+        method.isAccessible = true
+
+        val bothValid = preferences
+        bothValid.edit()
+            .putLong("timer_start_time_ms", now - 60 * 60_000L)
+            .putLong("sleep_start_time_ms", now - 30 * 60_000L)
+            .commit()
+        assertEquals("A valid timer start must win over the sleep start",
+            now - 60 * 60_000L, method.invoke(service, bothValid, now) as Long)
+
+        val timerStale = preferences
+        timerStale.edit()
+            .putLong("timer_start_time_ms", now - 15 * 3600_000L)
+            .putLong("sleep_start_time_ms", now - 30 * 60_000L)
+            .commit()
+        assertEquals("A stale timer start must fall back to the valid sleep start",
+            now - 30 * 60_000L, method.invoke(service, timerStale, now) as Long)
+
+        val bothStale = preferences
+        bothStale.edit()
+            .putLong("timer_start_time_ms", now - 15 * 3600_000L)
+            .putLong("sleep_start_time_ms", now - 15 * 3600_000L)
+            .commit()
+        assertEquals("Stale windows must fall back to zero when the wake alarm is disabled",
+            0L, method.invoke(service, bothStale, now) as Long)
+    }
+
+    @Test
+    fun testFadeOutReachesSilenceInExactlyTotalFadeSteps() {
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        val audioManagerField = MainService::class.java.getDeclaredField("audioManager")
+        audioManagerField.isAccessible = true
+        val audioManager = audioManagerField.get(service) as android.media.AudioManager
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 10, 0)
+
+        service.beginFadeOut(10)
+
+        val runFadeStepMethod = MainService::class.java.getDeclaredMethod(
+            "runFadeStep", Int::class.javaPrimitiveType)
+        runFadeStepMethod.isAccessible = true
+
+        var steps = 0
+        var previousVolume = 10
+        while (true) {
+            val continues = runFadeStepMethod.invoke(service, service.lastObservedVolume) as Boolean
+            steps++
+            val volume = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            assertTrue("Fade volume must never increase", volume <= previousVolume)
+            previousVolume = volume
+            if (!continues) break
+            assertTrue("Fade must finish within TOTAL_FADE_STEPS steps",
+                steps <= AppDefaults.TOTAL_FADE_STEPS)
+        }
+
+        assertEquals("Fade must take exactly TOTAL_FADE_STEPS steps",
+            AppDefaults.TOTAL_FADE_STEPS, steps)
+        assertEquals("Fade must end at silence", 0,
+            audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+    }
+
+    @Test
+    fun testRunFadeStepReturnsFalseWhenNotFading() {
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        val audioManagerField = MainService::class.java.getDeclaredField("audioManager")
+        audioManagerField.isAccessible = true
+        val audioManager = audioManagerField.get(service) as android.media.AudioManager
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
+
+        val runFadeStepMethod = MainService::class.java.getDeclaredMethod(
+            "runFadeStep", Int::class.javaPrimitiveType)
+        runFadeStepMethod.isAccessible = true
+
+        val continues = runFadeStepMethod.invoke(service, 5) as Boolean
+
+        assertFalse("A fade step outside the FADING state must not continue the fade", continues)
+        assertEquals("A stray fade step must not touch the stream volume", 5,
+            audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+    }
+
+    @Test
+    fun testRunFadeStepCancelsFadeWhenVolumeChangedExternally() {
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        val audioManagerField = MainService::class.java.getDeclaredField("audioManager")
+        audioManagerField.isAccessible = true
+        val audioManager = audioManagerField.get(service) as android.media.AudioManager
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 10, 0)
+
+        service.beginFadeOut(10)
+
+        val runFadeStepMethod = MainService::class.java.getDeclaredMethod(
+            "runFadeStep", Int::class.javaPrimitiveType)
+        runFadeStepMethod.isAccessible = true
+
+        val continues = runFadeStepMethod.invoke(service, 9) as Boolean
+
+        assertFalse("An externally changed volume must cancel the fade", continues)
+        assertFalse("The fade must be cancelled", service.isFading)
+        assertEquals("The pre-fade volume must be restored on cancel", 10,
+            audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+    }
+
+    @Test
+    fun testOnDestroyStopsPhoneFlipDetector() {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
+        Shadows.shadowOf(sensorManager)
+            .addSensor(SensorBuilder.newBuilder().setType(Sensor.TYPE_ACCELEROMETER).build())
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+        assertNotNull(service.phoneFlipDetector)
+
+        service.beginFadeOut(5)
+        val detector = service.phoneFlipDetector!!
+        val registeredField = PhoneFlipDetector::class.java.getDeclaredField("isRegistered")
+        registeredField.isAccessible = true
+        assertTrue("Fading state must register the flip detector",
+            registeredField.getBoolean(detector))
+
+        controller.destroy()
+
+        assertFalse("Destroying the service must stop the flip detector",
+            registeredField.getBoolean(detector))
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun testServiceCreationSchedulesWakeUpGoalAlarmClock() {
+        val now = System.currentTimeMillis()
+        val calCurrent = Calendar.getInstance()
+        calCurrent.timeInMillis = now
+        calCurrent.set(Calendar.HOUR_OF_DAY, 12)
+        calCurrent.set(Calendar.MINUTE, 0)
+        calCurrent.set(Calendar.SECOND, 0)
+        calCurrent.set(Calendar.MILLISECOND, 0)
+        if (calCurrent.timeInMillis <= now) {
+            calCurrent.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        val expectedTrigger = calCurrent.timeInMillis
+
+        preferences.edit()
+            .putBoolean("wake_up_goal_enabled", true)
+            .putInt("current_wake_hour", 12)
+            .putInt("current_wake_minute", 0)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        controller.create()
+
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarmManager = Shadows.shadowOf(alarmManager)
+
+        val clockAlarms = shadowAlarmManager.scheduledAlarms
+            .filter { alarm -> alarm.getAlarmClockInfo() != null }
+        assertEquals("Enabling the wake-up goal must register exactly one alarm-clock alarm",
+            1, clockAlarms.size)
+        val clockInfo = clockAlarms[0].getAlarmClockInfo()!!
+        assertEquals("The wake-up alarm must fire at the computed current wake time",
+            expectedTrigger, clockInfo.getTriggerTime())
+        assertEquals("The registered wake-up alarm must target the expiry action",
+            MainService.ACTION_WAKEUP_ALARM_EXPIRY,
+            Shadows.shadowOf(clockAlarms[0].operation).savedIntent.action)
+        assertEquals("The scheduled time must be persisted as the last scheduled wake alarm",
+            expectedTrigger, preferences.getLong(MainService.KEY_WAKEUP_LAST_SCHEDULED_MS, 0L))
+    }
+
+    @Test
+    fun testOnDestroyUnregistersReceiversAndClearsRingingState() {
+        preferences.edit()
+            .putBoolean("wake_up_goal_enabled", true)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+
+        service.onStartCommand(
+            Intent(context, MainService::class.java).setAction(MainService.ACTION_WAKEUP_ALARM_EXPIRY), 0, 1)
+
+        assertTrue("Ringing the alarm must mark the ringing preference",
+            preferences.getBoolean(PreferenceKeys.KEY_WAKEUP_ALARM_RINGING, false))
+
+        val application = context.applicationContext as android.app.Application
+        val volumeAction = "android.media.VOLUME_CHANGED_ACTION"
+        val dndAction = NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED
+        assertTrue("Ringing must register the volume observer",
+            Shadows.shadowOf(application).registeredReceivers.any { it.intentFilter.hasAction(volumeAction) })
+        assertTrue("Creation must register the DND receiver",
+            Shadows.shadowOf(application).registeredReceivers.any { it.intentFilter.hasAction(dndAction) })
+
+        val audioCallbackField = MainService::class.java.getDeclaredField("audioPlaybackCallback")
+        audioCallbackField.isAccessible = true
+        val ringingField = MainService::class.java.getDeclaredField("isWakeUpAlarmRinging")
+        ringingField.isAccessible = true
+        val preferenceManagerField = MainService::class.java.getDeclaredField("preferenceManager")
+        preferenceManagerField.isAccessible = true
+        val preferenceManager = preferenceManagerField.get(service) as PreferenceManager
+
+        controller.destroy()
+
+        assertFalse("Destroying must unregister the volume observer",
+            Shadows.shadowOf(application).registeredReceivers.any { it.intentFilter.hasAction(volumeAction) })
+        assertFalse("Destroying must unregister the DND receiver",
+            Shadows.shadowOf(application).registeredReceivers.any { it.intentFilter.hasAction(dndAction) })
+        assertNull("Destroying must unregister the audio playback callback",
+            audioCallbackField.get(service))
+        assertFalse("Destroying must reset the ringing flag",
+            ringingField.get(service) as Boolean)
+        assertFalse("Destroying must clear the ringing preference",
+            preferences.contains(PreferenceKeys.KEY_WAKEUP_ALARM_RINGING))
+        assertFalse("Destroying must clear the snoozed preference",
+            preferences.contains(PreferenceKeys.KEY_WAKEUP_ALARM_SNOOZED))
+        assertTrue("Destroying must shut down the preference manager listeners",
+            preferenceManager.keyListeners.isEmpty())
+        assertTrue("Destroying must dispose the preference manager effects",
+            preferenceManager.activeEffects.isEmpty())
+    }
+
+    @Test
+    fun testOnDestroyCancelsPendingFadeSteps() {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 10, 0)
+
+        preferences.edit()
+            .putBoolean("active", true)
+            .putInt("duration_minutes", 10)
+            .putLong("timer_ends_at", System.currentTimeMillis() + 1_000L)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+        assertNotNull(service)
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_500L))
+
+        val volumeAfterFadeStart = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        assertTrue("The fade must have started and lowered the volume", volumeAfterFadeStart < 10)
+
+        controller.destroy()
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(60_000L))
+
+        assertEquals("Destroying the service must cancel pending fade steps",
+            volumeAfterFadeStart,
+            audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+    }
+
+    @Test
+    fun testServiceCreationWithExpiredTimerStartsFadeOut() {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 10, 0)
+
+        preferences.edit()
+            .putBoolean("active", true)
+            .putInt("duration_minutes", 10)
+            .putLong("timer_ends_at", System.currentTimeMillis() - 1_000L)
+            .commit()
+
+        val controller = Robolectric.buildService(MainService::class.java)
+        val service = controller.create().get()
+        assertNotNull(service)
+
+        assertTrue("A timer that expired while the service was down must enter the fade immediately",
+            service.isFading)
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_500L))
+
+        val volumeAfterFadeStart = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        assertTrue("A timer that expired while the service was down must still fade out",
+            volumeAfterFadeStart < 10)
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(60_000L))
+
+        assertFalse("The create-time expiry fade must complete", service.isFading)
+        assertEquals("The timer must return to WAITING after the create-time expiry fade completes",
+            MainService.State.WAITING, service.state)
+        assertEquals("After pausing media the pre-fade volume must be restored",
+            10, audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+
+        controller.destroy()
     }
 }
